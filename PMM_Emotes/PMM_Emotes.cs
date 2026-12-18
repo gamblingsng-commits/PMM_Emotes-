@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using CounterStrikeSharp.API;
@@ -17,7 +18,7 @@ namespace PMM_Emotes;
 public class PmmEmotesPlugin : BasePlugin
 {
     public override string ModuleName => "PMM_Emotes";
-    public override string ModuleVersion => "1.1.0";
+    public override string ModuleVersion => "2.0.0";
     public override string ModuleAuthor => "NXProject";
 
     private const string ConnStr = "Server=mysql.4ebecce1efc.hosting.myjino.ru;Port=3306;Database=j35872801_cs2mg;Uid=j35872801_cs2mg;Pwd=201922lol;";
@@ -29,11 +30,11 @@ public class PmmEmotesPlugin : BasePlugin
 
     private static readonly Dictionary<string, string> RussianTitles = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["DanceMoves"] = "Базовый танец (Dance Moves)",
+        ["DanceMoves"] = "Базовый танец",
         ["ElectroShuffle"] = "Электро Шаффл",
         ["Emote_AerobicChamp"] = "Чемпион аэробики",
-        ["Emote_BandOfTheFort"] = "Лучшие друзья (Best Mates)",
-        ["Emote_Bendy"] = "Гибкость (Bendy)",
+        ["Emote_BandOfTheFort"] = "Лучшие друзья",
+        ["Emote_Bendy"] = "Гибкость",
         ["Emote_BlowKiss"] = "Воздушный поцелуй",
         ["Emote_Bring_It_On"] = "Давай, нападай!",
         ["Emote_Calculated"] = "Всё просчитано",
@@ -41,19 +42,19 @@ public class PmmEmotesPlugin : BasePlugin
         ["Emote_Celebration"] = "Празднование",
         ["Emote_Charleston"] = "Чарльстон",
         ["Emote_Chicken"] = "Танец цыплёнка",
-        ["Emote_Chug"] = "Залпом (Chug)",
+        ["Emote_Chug"] = "Залпом",
         ["Emote_Confused"] = "Растерянность",
         ["Emote_Cry"] = "Плач",
-        ["Emote_Dab"] = "Дэб (Dab)",
+        ["Emote_Dab"] = "Дэб",
         ["Emote_Dance_Breakdance"] = "Брейк-данс",
         ["Emote_Dance_Disco_T3"] = "Диско-лихорадка",
         ["Emote_Dance_Loser"] = "Лузер (Take The L)",
-        ["Emote_Dance_NoBones"] = "Без костей (Boneless)",
+        ["Emote_Dance_NoBones"] = "Без костей",
         ["Emote_Dance_Pump"] = "Качаем (Pump)",
-        ["Emote_Dance_RideThePony"] = "На коне (Ride The Pony)",
+        ["Emote_Dance_RideThePony"] = "На коне",
         ["Emote_Dance_Shoot"] = "Хайп (Shoot)",
-        ["Emote_Dance_SwipeIt"] = "Свайп (Swipe It)",
-        ["Emote_Dance_Worm"] = "Червяк (The Worm)",
+        ["Emote_Dance_SwipeIt"] = "Свайп",
+        ["Emote_Dance_Worm"] = "Червяк",
         ["Emote_DG_Disco"] = "Ночное диско",
         ["Emote_DustingOffHands"] = "Отряхнуть руки",
         ["Emote_DustOffShoulders"] = "Отряхнуть плечи",
@@ -63,9 +64,9 @@ public class PmmEmotesPlugin : BasePlugin
         ["Emote_Fishing"] = "Рыбалка",
         ["Emote_Flex"] = "Показать бицепс",
         ["Emote_FlippnSexy"] = "Сальто назад",
-        ["Emote_FlossDance"] = "Флосс (Floss)",
+        ["Emote_FlossDance"] = "Флосс",
         ["Emote_Fonzie_Pistol"] = "Пистолетики",
-        ["Emote_Fresh"] = "Фреш (Fresh)",
+        ["Emote_Fresh"] = "Фреш",
         ["Emote_golfclap"] = "Вежливые хлопки",
         ["Emote_GrooveJam"] = "Грув Джем",
         ["Emote_guitar"] = "Рок-гитара",
@@ -77,10 +78,10 @@ public class PmmEmotesPlugin : BasePlugin
         ["Emote_IBreakYou"] = "Я тебя сломаю",
         ["Emote_IHeartYou"] = "Сердечко руками",
         ["Emote_InfiniDab"] = "Бесконечный Дэб",
-        ["Emote_Intensity"] = "Техно-викинг (Intensity)",
+        ["Emote_Intensity"] = "Техно-викинг",
         ["Emote_IrishJig"] = "Ирландская джига",
         ["Emote_KoreanEagle"] = "Корейский орёл",
-        ["Emote_Kpop"] = "K-Pop (True Heart)",
+        ["Emote_Kpop"] = "K-Pop",
         ["Emote_Laugh"] = "Злорадный смех",
         ["Emote_LivingLarge"] = "На широкую ногу",
         ["Emote_Luchador"] = "Лучадор",
@@ -94,7 +95,7 @@ public class PmmEmotesPlugin : BasePlugin
         ["Emote_RockPaperScissor_Rock"] = "КНБ: Камень",
         ["Emote_RockPaperScissor_Paper"] = "КНБ: Бумага",
         ["Emote_RockPaperScissor_Scissor"] = "КНБ: Ножницы",
-        ["Emote_Salt"] = "Посолить (Salt)",
+        ["Emote_Salt"] = "Посолить",
         ["Emote_Salute"] = "Воинское приветствие",
         ["Emote_SmoothDrive"] = "Плавный драйв",
         ["Emote_Snap"] = "Щелчок Таноса",
@@ -105,7 +106,7 @@ public class PmmEmotesPlugin : BasePlugin
         ["Emote_Twist"] = "Твист",
         ["Emote_WarehouseDance"] = "Танец на складе",
         ["Emote_Wave"] = "Помахать рукой",
-        ["Emote_Wiggle"] = "Волна (Wiggle)",
+        ["Emote_Wiggle"] = "Волна",
         ["Emote_Yeet"] = "Бросок (Yeet)",
         ["Emote_Youre_Awesome"] = "Ты супер!",
         ["Emote_Zippy_Dance"] = "Энергичный танец"
@@ -115,6 +116,37 @@ public class PmmEmotesPlugin : BasePlugin
     {
         _menuApi = _menuCapability.Get();
         LoadEmotesConfig();
+        PrioritizeVipPainter();
+    }
+
+    private void PrioritizeVipPainter()
+    {
+        try
+        {
+            var paintCap = new PluginCapability<object>("pmm:paint");
+            var registry = paintCap.Get();
+            if (registry == null) return;
+
+            var prop = registry.GetType().GetProperty("Painters", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+            if (prop?.GetValue(registry) is System.Collections.IList list && list.Count > 1)
+            {
+                object? vipPainter = null;
+                foreach (var item in list)
+                {
+                    if (item != null && (item.GetType().Assembly.GetName().Name?.Contains("PMM_VIPCore") == true))
+                    {
+                        vipPainter = item;
+                        break;
+                    }
+                }
+                if (vipPainter != null)
+                {
+                    list.Remove(vipPainter);
+                    list.Insert(0, vipPainter);
+                }
+            }
+        }
+        catch { }
     }
 
     private void LoadEmotesConfig()
@@ -218,7 +250,7 @@ public class PmmEmotesPlugin : BasePlugin
         var menu = _menuApi.GetMenuForcetype("Эмоции и Танцы", MenuType.PanoramaMenu);
         menu.AddMenuOption($"Танцы ({dancesCount})", (p, _) => OpenCategoryMenu(p, "Танцы", e => !e.IsEmote));
         menu.AddMenuOption($"Эмоции ({emotesCount})", (p, _) => OpenCategoryMenu(p, "Эмоции", e => e.IsEmote));
-        menu.AddMenuOption($"Все доступные ({available.Count})", (p, _) => OpenCategoryMenu(p, "Все эмоции и танцы", _ => true));
+        menu.AddMenuOption($"Все доступные ({available.Count})", (p, _) => OpenCategoryMenu(p, "Все эмоции", _ => true));
         menu.Open(player);
     }
 
@@ -239,14 +271,19 @@ public class PmmEmotesPlugin : BasePlugin
         foreach (var item in list)
         {
             string ruName = RussianTitles.TryGetValue(item.Name, out var mapped) ? mapped : item.Name;
-            string trigger = item.Trigger.FirstOrDefault() ?? item.Name.ToLowerInvariant();
             menu.AddMenuOption(ruName, (p, _) =>
             {
-                p.ExecuteClientCommandFromServer($"say !{trigger}");
+                PlayEmoteForPlayer(p, item);
             });
         }
 
         menu.Open(player);
+    }
+
+    private void PlayEmoteForPlayer(CCSPlayerController player, EmoteItemConfig item)
+    {
+        if (player == null || !player.IsValid || !player.PlayerPawn.IsValid) return;
+        Server.ExecuteCommand($"css_setdance #{player.UserId} {item.Name}");
     }
 
     private List<EmoteItemConfig> GetAvailableEmotes(CCSPlayerController player)
