@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using CounterStrikeSharp.API;
@@ -15,13 +16,14 @@ namespace PMM_Emotes;
 public class PmmEmotesPlugin : BasePlugin
 {
     public override string ModuleName => "PMM_Emotes";
-    public override string ModuleVersion => "3.1.0";
+    public override string ModuleVersion => "6.0.0";
     public override string ModuleAuthor => "NXProject";
 
     private const string ConnStr = "Server=mysql.4ebecce1efc.hosting.myjino.ru;Port=3306;Database=j35872801_cs2mg;Uid=j35872801_cs2mg;Pwd=201922lol;";
     private const int ServerId = 1;
 
     private List<EmoteItemConfig> _emotes = new();
+    private readonly HashSet<int> _emoteMenuSlots = new();
 
     private static readonly Dictionary<string, string> RussianTitles = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -107,9 +109,47 @@ public class PmmEmotesPlugin : BasePlugin
         ["Emote_Zippy_Dance"] = "Энергичный танец"
     };
 
+    public override void Load(bool hotReload)
+    {
+        RegisterListener<Listeners.OnTick>(OnTickPatchHeader);
+    }
+
     public override void OnAllPluginsLoaded(bool hotReload)
     {
         LoadEmotesConfig();
+    }
+
+    private void OnTickPatchHeader()
+    {
+        if (_emoteMenuSlots.Count == 0) return;
+
+        foreach (int slot in _emoteMenuSlots.ToArray())
+        {
+            var player = Utilities.GetPlayerFromSlot(slot);
+            if (player == null || !player.IsValid || player.IsBot)
+            {
+                _emoteMenuSlots.Remove(slot);
+                continue;
+            }
+
+            try
+            {
+                var prop = player.GetType().GetProperty("CustomHudLayout", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                var hud = prop?.GetValue(player);
+                if (hud == null) continue;
+
+                var setVar = hud.GetType().GetMethod("SetDialogVariableStringForPlayer", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                if (setVar != null)
+                {
+                    setVar.Invoke(hud, new object[] { player, "vip_brand", "ANIM" });
+                    setVar.Invoke(hud, new object[] { player, "vip_group", "МЕНЮ АНИМАЦИЙ" });
+                    setVar.Invoke(hud, new object[] { player, "vip_exp_pre", "доступно:" });
+                    setVar.Invoke(hud, new object[] { player, "vip_exp_date", $"{GetAvailableEmotes(player).Count} шт." });
+                    setVar.Invoke(hud, new object[] { player, "vip_exp_left", "" });
+                }
+            }
+            catch { }
+        }
     }
 
     private void LoadEmotesConfig()
@@ -201,13 +241,16 @@ public class PmmEmotesPlugin : BasePlugin
             return;
         }
 
+        _emoteMenuSlots.Add(player.Slot);
+        AddTimer(22.0f, () => _emoteMenuSlots.Remove(player.Slot));
+
         int dancesCount = available.Count(e => !e.IsEmote);
         int emotesCount = available.Count(e => e.IsEmote);
 
         var menu = new ChatMenu("Эмоции и Танцы");
         menu.AddMenuOption($"Танцы ({dancesCount})", (p, _) => OpenCategoryMenu(p, "Танцы", e => !e.IsEmote));
         menu.AddMenuOption($"Эмоции ({emotesCount})", (p, _) => OpenCategoryMenu(p, "Эмоции", e => e.IsEmote));
-        menu.AddMenuOption($"Все доступные ({available.Count})", (p, _) => OpenCategoryMenu(p, "Все эмоции", _ => true));
+        menu.AddMenuOption($"Все доступные ({available.Count})", (p, _) => OpenCategoryMenu(p, "Все эмоции и танцы", _ => true));
         CounterStrikeSharp.API.Modules.Menu.MenuManager.OpenChatMenu(player, menu);
     }
 
@@ -220,12 +263,16 @@ public class PmmEmotesPlugin : BasePlugin
             return;
         }
 
+        _emoteMenuSlots.Add(player.Slot);
+        AddTimer(22.0f, () => _emoteMenuSlots.Remove(player.Slot));
+
         var menu = new ChatMenu(title);
         foreach (var item in list)
         {
             string ruName = RussianTitles.TryGetValue(item.Name, out var mapped) ? mapped : item.Name;
             menu.AddMenuOption(ruName, (p, _) =>
             {
+                _emoteMenuSlots.Remove(p.Slot);
                 PlayEmoteForPlayer(p, item);
             });
         }
