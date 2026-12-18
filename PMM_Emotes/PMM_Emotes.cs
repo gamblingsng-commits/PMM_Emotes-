@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using CounterStrikeSharp.API;
@@ -17,7 +18,7 @@ namespace PMM_Emotes;
 public class PmmEmotesPlugin : BasePlugin
 {
     public override string ModuleName => "PMM_Emotes";
-    public override string ModuleVersion => "8.0.0";
+    public override string ModuleVersion => "9.0.0";
     public override string ModuleAuthor => "NXProject";
 
     private const string ConnStr = "Server=mysql.4ebecce1efc.hosting.myjino.ru;Port=3306;Database=j35872801_cs2mg;Uid=j35872801_cs2mg;Pwd=201922lol;";
@@ -27,6 +28,8 @@ public class PmmEmotesPlugin : BasePlugin
     private readonly PluginCapability<IMenuApi> _menuCapability = new("menu:nfcore");
     private List<EmoteItemConfig> _emotes = new();
     private readonly HashSet<int> _emoteMenuSlots = new();
+    private MethodInfo? _getHudMethod;
+    private MethodInfo? _setDialogVarMethod;
 
     private static readonly Dictionary<string, string> RussianTitles = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -121,11 +124,29 @@ public class PmmEmotesPlugin : BasePlugin
     {
         _menuApi = _menuCapability.Get();
         LoadEmotesConfig();
+        InitHudReflection();
+    }
+
+    private void InitHudReflection()
+    {
+        try
+        {
+            foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                var extType = asm.GetType("CounterStrikeSharp.API.Core.CCSCustomHudLayoutExtensions");
+                if (extType != null)
+                {
+                    _getHudMethod = extType.GetMethod("GetCustomHudLayout", BindingFlags.Public | BindingFlags.Static);
+                    break;
+                }
+            }
+        }
+        catch { }
     }
 
     private void OnTickPatchHeader()
     {
-        if (_emoteMenuSlots.Count == 0) return;
+        if (_emoteMenuSlots.Count == 0 || _getHudMethod == null) return;
 
         foreach (int slot in _emoteMenuSlots.ToArray())
         {
@@ -138,15 +159,19 @@ public class PmmEmotesPlugin : BasePlugin
 
             try
             {
-                var hud = CCSCustomHudLayoutExtensions.GetCustomHudLayout(player);
+                var hud = _getHudMethod.Invoke(null, new object[] { player });
                 if (hud == null) continue;
 
-                int count = GetAvailableEmotes(player).Count;
-                hud.SetDialogVariableStringForPlayer(player, "vip_brand", "ANIM");
-                hud.SetDialogVariableStringForPlayer(player, "vip_group", "МЕНЮ АНИМАЦИЙ");
-                hud.SetDialogVariableStringForPlayer(player, "vip_exp_pre", "доступно:");
-                hud.SetDialogVariableStringForPlayer(player, "vip_exp_date", $"{count} шт.");
-                hud.SetDialogVariableStringForPlayer(player, "vip_exp_left", "");
+                _setDialogVarMethod ??= hud.GetType().GetMethod("SetDialogVariableStringForPlayer", BindingFlags.Public | BindingFlags.Instance);
+                if (_setDialogVarMethod != null)
+                {
+                    int count = GetAvailableEmotes(player).Count;
+                    _setDialogVarMethod.Invoke(hud, new object[] { player, "vip_brand", "ANIM" });
+                    _setDialogVarMethod.Invoke(hud, new object[] { player, "vip_group", "МЕНЮ АНИМАЦИЙ" });
+                    _setDialogVarMethod.Invoke(hud, new object[] { player, "vip_exp_pre", "доступно:" });
+                    _setDialogVarMethod.Invoke(hud, new object[] { player, "vip_exp_date", $"{count} шт." });
+                    _setDialogVarMethod.Invoke(hud, new object[] { player, "vip_exp_left", "" });
+                }
             }
             catch { }
         }
