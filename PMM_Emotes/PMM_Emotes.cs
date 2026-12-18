@@ -1,13 +1,14 @@
-using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Core.Attributes;
 using CounterStrikeSharp.API.Core.Attributes.Registration;
+using CounterStrikeSharp.API.Core.Capabilities;
 using CounterStrikeSharp.API.Modules.Admin;
 using CounterStrikeSharp.API.Modules.Commands;
 using CounterStrikeSharp.API.Modules.Menu;
+using MenuManager;
 using MySqlConnector;
 
 namespace PMM_Emotes;
@@ -16,12 +17,14 @@ namespace PMM_Emotes;
 public class PmmEmotesPlugin : BasePlugin
 {
     public override string ModuleName => "PMM_Emotes";
-    public override string ModuleVersion => "6.0.0";
+    public override string ModuleVersion => "8.0.0";
     public override string ModuleAuthor => "NXProject";
 
     private const string ConnStr = "Server=mysql.4ebecce1efc.hosting.myjino.ru;Port=3306;Database=j35872801_cs2mg;Uid=j35872801_cs2mg;Pwd=201922lol;";
     private const int ServerId = 1;
 
+    private IMenuApi? _menuApi;
+    private readonly PluginCapability<IMenuApi> _menuCapability = new("menu:nfcore");
     private List<EmoteItemConfig> _emotes = new();
     private readonly HashSet<int> _emoteMenuSlots = new();
 
@@ -116,6 +119,7 @@ public class PmmEmotesPlugin : BasePlugin
 
     public override void OnAllPluginsLoaded(bool hotReload)
     {
+        _menuApi = _menuCapability.Get();
         LoadEmotesConfig();
     }
 
@@ -134,19 +138,15 @@ public class PmmEmotesPlugin : BasePlugin
 
             try
             {
-                var prop = player.GetType().GetProperty("CustomHudLayout", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-                var hud = prop?.GetValue(player);
+                var hud = CCSCustomHudLayoutExtensions.GetCustomHudLayout(player);
                 if (hud == null) continue;
 
-                var setVar = hud.GetType().GetMethod("SetDialogVariableStringForPlayer", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-                if (setVar != null)
-                {
-                    setVar.Invoke(hud, new object[] { player, "vip_brand", "ANIM" });
-                    setVar.Invoke(hud, new object[] { player, "vip_group", "МЕНЮ АНИМАЦИЙ" });
-                    setVar.Invoke(hud, new object[] { player, "vip_exp_pre", "доступно:" });
-                    setVar.Invoke(hud, new object[] { player, "vip_exp_date", $"{GetAvailableEmotes(player).Count} шт." });
-                    setVar.Invoke(hud, new object[] { player, "vip_exp_left", "" });
-                }
+                int count = GetAvailableEmotes(player).Count;
+                hud.SetDialogVariableStringForPlayer(player, "vip_brand", "ANIM");
+                hud.SetDialogVariableStringForPlayer(player, "vip_group", "МЕНЮ АНИМАЦИЙ");
+                hud.SetDialogVariableStringForPlayer(player, "vip_exp_pre", "доступно:");
+                hud.SetDialogVariableStringForPlayer(player, "vip_exp_date", $"{count} шт.");
+                hud.SetDialogVariableStringForPlayer(player, "vip_exp_left", "");
             }
             catch { }
         }
@@ -283,8 +283,8 @@ public class PmmEmotesPlugin : BasePlugin
     private void PlayEmoteForPlayer(CCSPlayerController player, EmoteItemConfig item)
     {
         if (player == null || !player.IsValid || !player.PlayerPawn.IsValid) return;
-        string safeName = player.PlayerName.Replace("\"", "");
-        Server.ExecuteCommand($"css_setdance \"{safeName}\" {item.Name}");
+        string trigger = item.Trigger.FirstOrDefault() ?? item.Name;
+        player.ExecuteClientCommandFromServer($"css_{trigger}");
     }
 
     private List<EmoteItemConfig> GetAvailableEmotes(CCSPlayerController player)
@@ -298,24 +298,11 @@ public class PmmEmotesPlugin : BasePlugin
             }
         }
 
-        bool isRoot = AdminManager.PlayerHasPermissions(player, "@css/root") || dbPerms.Any(f => f.Contains('z'));
-        if (isRoot)
-        {
-            foreach (var item in _emotes)
-            {
-                foreach (var p in item.Permission.Where(x => !string.IsNullOrWhiteSpace(x)))
-                {
-                    AdminManager.AddPlayerPermissions(player, p);
-                }
-            }
-            return _emotes;
-        }
-
         var result = new List<EmoteItemConfig>();
         foreach (var item in _emotes)
         {
             var perms = item.Permission.Where(p => !string.IsNullOrWhiteSpace(p)).ToList();
-            if (perms.Count == 0 || perms.Any(perm => dbPerms.Contains(perm) || AdminManager.PlayerHasPermissions(player, perm)))
+            if (perms.Count == 0 || perms.Any(perm => dbPerms.Contains(perm)))
             {
                 result.Add(item);
             }
