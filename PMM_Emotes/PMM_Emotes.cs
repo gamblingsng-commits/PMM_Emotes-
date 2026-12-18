@@ -9,6 +9,7 @@ using CounterStrikeSharp.API.Modules.Admin;
 using CounterStrikeSharp.API.Modules.Commands;
 using CounterStrikeSharp.API.Modules.Menu;
 using MenuManager;
+using MySqlConnector;
 
 namespace PMM_Emotes;
 
@@ -16,8 +17,11 @@ namespace PMM_Emotes;
 public class PmmEmotesPlugin : BasePlugin
 {
     public override string ModuleName => "PMM_Emotes";
-    public override string ModuleVersion => "1.0.0";
+    public override string ModuleVersion => "1.1.0";
     public override string ModuleAuthor => "NXProject";
+
+    private const string ConnStr = "Server=mysql.4ebecce1efc.hosting.myjino.ru;Port=3306;Database=j35872801_cs2mg;Uid=j35872801_cs2mg;Pwd=201922lol;";
+    private const int ServerId = 1;
 
     private IMenuApi? _menuApi;
     private readonly PluginCapability<IMenuApi> _menuCapability = new("menu:nfcore");
@@ -154,6 +158,43 @@ public class PmmEmotesPlugin : BasePlugin
         OpenCategoryMenu(player, "Танцы", e => !e.IsEmote);
     }
 
+    private HashSet<string> FetchPlayerDbPerms(ulong steamId64)
+    {
+        var perms = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            using var conn = new MySqlConnection(ConnStr);
+            conn.Open();
+            using var cmd = new MySqlCommand(@"
+                SELECT s.flags, s.expires
+                FROM as_admins_servers s
+                INNER JOIN as_admins a ON a.id = s.admin_id
+                WHERE a.steamid = @sid64 AND s.server_id = @srvid", conn);
+            cmd.Parameters.AddWithValue("@sid64", steamId64.ToString());
+            cmd.Parameters.AddWithValue("@srvid", ServerId);
+
+            long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                long exp = reader.IsDBNull(1) ? 0 : reader.GetInt64(1);
+                if (exp == 0 || exp > now)
+                {
+                    string flags = reader.IsDBNull(0) ? "" : reader.GetString(0);
+                    foreach (var part in flags.Split(new[] { ';', ',', ' ' }, StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        perms.Add(part.Trim());
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[PMM_Emotes] DB error: {ex.Message}");
+        }
+        return perms;
+    }
+
     private void OpenMainMenu(CCSPlayerController player)
     {
         if (_menuApi == null)
@@ -210,11 +251,33 @@ public class PmmEmotesPlugin : BasePlugin
 
     private List<EmoteItemConfig> GetAvailableEmotes(CCSPlayerController player)
     {
+        var dbPerms = FetchPlayerDbPerms(player.SteamID);
+        foreach (var p in dbPerms)
+        {
+            if (p.StartsWith("@emote/", StringComparison.OrdinalIgnoreCase))
+            {
+                AdminManager.AddPlayerPermissions(player, p);
+            }
+        }
+
+        bool isRoot = AdminManager.PlayerHasPermissions(player, "@css/root") || dbPerms.Any(f => f.Contains('z'));
+        if (isRoot)
+        {
+            foreach (var item in _emotes)
+            {
+                foreach (var p in item.Permission.Where(x => !string.IsNullOrWhiteSpace(x)))
+                {
+                    AdminManager.AddPlayerPermissions(player, p);
+                }
+            }
+            return _emotes;
+        }
+
         var result = new List<EmoteItemConfig>();
         foreach (var item in _emotes)
         {
             var perms = item.Permission.Where(p => !string.IsNullOrWhiteSpace(p)).ToList();
-            if (perms.Count == 0 || perms.Any(perm => AdminManager.PlayerHasPermissions(player, perm)))
+            if (perms.Count == 0 || perms.Any(perm => dbPerms.Contains(perm) || AdminManager.PlayerHasPermissions(player, perm)))
             {
                 result.Add(item);
             }
