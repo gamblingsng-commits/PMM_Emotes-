@@ -1,0 +1,29 @@
+name: Build PMM_Emotes
+
+on:
+  push:
+    paths:
+      - 'PMM_Emotes/**'
+      - '.github/workflows/build_pmm_emotes.yml'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build PMM_Emotes
+        run: dotnet build PMM_Emotes/PMM_Emotes.csproj -c Release -o out/PMM_Emotes
+
+      - name: Upload compiled DLL
+        uses: actions/upload-artifact@v4
+        with:
+          name: PMM_Emotes
+          path: out/PMM_Emotes/PMM_Emotes.dll
