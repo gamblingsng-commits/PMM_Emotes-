@@ -15,7 +15,7 @@ namespace PMM_Emotes;
 public class PmmEmotesPlugin : BasePlugin
 {
     public override string ModuleName => "PMM_Emotes";
-    public override string ModuleVersion => "3.0.0";
+    public override string ModuleVersion => "3.1.0";
     public override string ModuleAuthor => "NXProject";
 
     private const string ConnStr = "Server=mysql.4ebecce1efc.hosting.myjino.ru;Port=3306;Database=j35872801_cs2mg;Uid=j35872801_cs2mg;Pwd=201922lol;";
@@ -208,7 +208,7 @@ public class PmmEmotesPlugin : BasePlugin
         menu.AddMenuOption($"Танцы ({dancesCount})", (p, _) => OpenCategoryMenu(p, "Танцы", e => !e.IsEmote));
         menu.AddMenuOption($"Эмоции ({emotesCount})", (p, _) => OpenCategoryMenu(p, "Эмоции", e => e.IsEmote));
         menu.AddMenuOption($"Все доступные ({available.Count})", (p, _) => OpenCategoryMenu(p, "Все эмоции", _ => true));
-        MenuManager.OpenChatMenu(player, menu);
+        CounterStrikeSharp.API.Modules.Menu.MenuManager.OpenChatMenu(player, menu);
     }
 
     private void OpenCategoryMenu(CCSPlayerController player, string title, Func<EmoteItemConfig, bool> filter)
@@ -230,7 +230,7 @@ public class PmmEmotesPlugin : BasePlugin
             });
         }
 
-        MenuManager.OpenChatMenu(player, menu);
+        CounterStrikeSharp.API.Modules.Menu.MenuManager.OpenChatMenu(player, menu);
     }
 
     private void PlayEmoteForPlayer(CCSPlayerController player, EmoteItemConfig item)
