@@ -174,7 +174,7 @@ public class PmmEmotesPlugin : BasePlugin
         int dancesCount = available.Count(e => !e.IsEmote);
         int emotesCount = available.Count(e => e.IsEmote);
 
-        var menu = _menuApi.GetMenu("Эмоции и Танцы", MenuType.PanoramaMenu);
+        var menu = _menuApi.GetMenuForcetype("Эмоции и Танцы", MenuType.PanoramaMenu);
         menu.AddMenuOption($"Танцы ({dancesCount})", (p, _) => OpenCategoryMenu(p, "Танцы", e => !e.IsEmote));
         menu.AddMenuOption($"Эмоции ({emotesCount})", (p, _) => OpenCategoryMenu(p, "Эмоции", e => e.IsEmote));
         menu.AddMenuOption($"Все доступные ({available.Count})", (p, _) => OpenCategoryMenu(p, "Все эмоции и танцы", _ => true));
@@ -192,7 +192,7 @@ public class PmmEmotesPlugin : BasePlugin
             return;
         }
 
-        var menu = _menuApi.GetMenu(title, MenuType.PanoramaMenu);
+        var menu = _menuApi.GetMenuForcetype(title, MenuType.PanoramaMenu);
         menu.AddMenuOption("« Назад к категориям", (p, _) => OpenMainMenu(p));
 
         foreach (var item in list)
