@@ -18,7 +18,7 @@ namespace PMM_Emotes;
 public class PmmEmotesPlugin : BasePlugin
 {
     public override string ModuleName => "PMM_Emotes";
-    public override string ModuleVersion => "9.0.0";
+    public override string ModuleVersion => "10.0.0";
     public override string ModuleAuthor => "NXProject";
 
     private const string ConnStr = "Server=mysql.4ebecce1efc.hosting.myjino.ru;Port=3306;Database=j35872801_cs2mg;Uid=j35872801_cs2mg;Pwd=201922lol;";
@@ -27,9 +27,10 @@ public class PmmEmotesPlugin : BasePlugin
     private IMenuApi? _menuApi;
     private readonly PluginCapability<IMenuApi> _menuCapability = new("menu:nfcore");
     private List<EmoteItemConfig> _emotes = new();
-    private readonly HashSet<int> _emoteMenuSlots = new();
+    private readonly Dictionary<int, int> _emoteMenuCounts = new();
     private MethodInfo? _getHudMethod;
     private MethodInfo? _setDialogVarMethod;
+    private int _tickCounter;
 
     private static readonly Dictionary<string, string> RussianTitles = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -146,14 +147,17 @@ public class PmmEmotesPlugin : BasePlugin
 
     private void OnTickPatchHeader()
     {
-        if (_emoteMenuSlots.Count == 0 || _getHudMethod == null) return;
+        if (_emoteMenuCounts.Count == 0 || _getHudMethod == null) return;
+        if (++_tickCounter % 16 != 0) return;
 
-        foreach (int slot in _emoteMenuSlots.ToArray())
+        foreach (var kv in _emoteMenuCounts.ToArray())
         {
+            int slot = kv.Key;
+            int count = kv.Value;
             var player = Utilities.GetPlayerFromSlot(slot);
             if (player == null || !player.IsValid || player.IsBot)
             {
-                _emoteMenuSlots.Remove(slot);
+                _emoteMenuCounts.Remove(slot);
                 continue;
             }
 
@@ -165,7 +169,6 @@ public class PmmEmotesPlugin : BasePlugin
                 _setDialogVarMethod ??= hud.GetType().GetMethod("SetDialogVariableStringForPlayer", BindingFlags.Public | BindingFlags.Instance);
                 if (_setDialogVarMethod != null)
                 {
-                    int count = GetAvailableEmotes(player).Count;
                     _setDialogVarMethod.Invoke(hud, new object[] { player, "vip_brand", "ANIM" });
                     _setDialogVarMethod.Invoke(hud, new object[] { player, "vip_group", "МЕНЮ АНИМАЦИЙ" });
                     _setDialogVarMethod.Invoke(hud, new object[] { player, "vip_exp_pre", "доступно:" });
@@ -266,8 +269,8 @@ public class PmmEmotesPlugin : BasePlugin
             return;
         }
 
-        _emoteMenuSlots.Add(player.Slot);
-        AddTimer(22.0f, () => _emoteMenuSlots.Remove(player.Slot));
+        _emoteMenuCounts[player.Slot] = available.Count;
+        AddTimer(22.0f, () => _emoteMenuCounts.Remove(player.Slot));
 
         int dancesCount = available.Count(e => !e.IsEmote);
         int emotesCount = available.Count(e => e.IsEmote);
@@ -281,15 +284,16 @@ public class PmmEmotesPlugin : BasePlugin
 
     private void OpenCategoryMenu(CCSPlayerController player, string title, Func<EmoteItemConfig, bool> filter)
     {
-        var list = GetAvailableEmotes(player).Where(filter).ToList();
+        var allAvailable = GetAvailableEmotes(player);
+        var list = allAvailable.Where(filter).ToList();
         if (list.Count == 0)
         {
             player.PrintToChat($" \x04[NXProject]\x01 В категории «{title}» пока нет купленных позиций.");
             return;
         }
 
-        _emoteMenuSlots.Add(player.Slot);
-        AddTimer(22.0f, () => _emoteMenuSlots.Remove(player.Slot));
+        _emoteMenuCounts[player.Slot] = allAvailable.Count;
+        AddTimer(22.0f, () => _emoteMenuCounts.Remove(player.Slot));
 
         var menu = new ChatMenu(title);
         foreach (var item in list)
@@ -297,7 +301,7 @@ public class PmmEmotesPlugin : BasePlugin
             string ruName = RussianTitles.TryGetValue(item.Name, out var mapped) ? mapped : item.Name;
             menu.AddMenuOption(ruName, (p, _) =>
             {
-                _emoteMenuSlots.Remove(p.Slot);
+                _emoteMenuCounts.Remove(p.Slot);
                 PlayEmoteForPlayer(p, item);
             });
         }
@@ -308,8 +312,16 @@ public class PmmEmotesPlugin : BasePlugin
     private void PlayEmoteForPlayer(CCSPlayerController player, EmoteItemConfig item)
     {
         if (player == null || !player.IsValid || !player.PlayerPawn.IsValid) return;
-        string trigger = item.Trigger.FirstOrDefault() ?? item.Name;
-        player.ExecuteClientCommandFromServer($"css_{trigger}");
+
+        string target = $"#{player.UserId}";
+        if (item.IsEmote)
+        {
+            Server.ExecuteCommand($"css_setemote {target} {item.Name}");
+        }
+        else
+        {
+            Server.ExecuteCommand($"css_setdance {target} {item.Name}");
+        }
     }
 
     private List<EmoteItemConfig> GetAvailableEmotes(CCSPlayerController player)
