@@ -18,7 +18,7 @@ namespace PMM_Emotes;
 public class PmmEmotesPlugin : BasePlugin
 {
     public override string ModuleName => "PMM_Emotes";
-    public override string ModuleVersion => "14.0.0";
+    public override string ModuleVersion => "15.0.0";
     public override string ModuleAuthor => "NXProject";
 
     private const string ConnStr = "Server=mysql.4ebecce1efc.hosting.myjino.ru;Port=3306;Database=j35872801_cs2mg;Uid=j35872801_cs2mg;Pwd=201922lol;";
@@ -297,18 +297,17 @@ public class PmmEmotesPlugin : BasePlugin
     {
         if (player == null || !player.IsValid || !player.PlayerPawn.IsValid) return;
 
-        int? userId = player.UserId;
+        int slot = player.Slot;
         string emoteName = item.Name;
         bool isEmote = item.IsEmote;
 
-        AddTimer(0.25f, () =>
+        AddTimer(0.35f, () =>
         {
-            var p = userId.HasValue ? Utilities.GetPlayerFromUserid(userId.Value) : null;
+            var p = Utilities.GetPlayerFromSlot(slot);
             if (p == null || !p.IsValid || !p.PlayerPawn.IsValid) return;
 
-            CounterStrikeSharp.API.Modules.Menu.MenuManager.CloseActiveMenu(p);
-
-            string cmd = isEmote ? $"css_setemote #{userId.Value} {emoteName}" : $"css_setdance #{userId.Value} {emoteName}";
+            string safeName = p.PlayerName.Replace("\"", "");
+            string cmd = isEmote ? $"css_setemote \"{safeName}\" {emoteName}" : $"css_setdance \"{safeName}\" {emoteName}";
             Server.ExecuteCommand(cmd);
         });
     }
