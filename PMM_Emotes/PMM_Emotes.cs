@@ -18,7 +18,7 @@ namespace PMM_Emotes;
 public class PmmEmotesPlugin : BasePlugin
 {
     public override string ModuleName => "PMM_Emotes";
-    public override string ModuleVersion => "16.0.0";
+    public override string ModuleVersion => "17.0.0";
     public override string ModuleAuthor => "NXProject";
 
     private const string ConnStr = "Server=mysql.4ebecce1efc.hosting.myjino.ru;Port=3306;Database=j35872801_cs2mg;Uid=j35872801_cs2mg;Pwd=201922lol;";
@@ -305,6 +305,21 @@ public class PmmEmotesPlugin : BasePlugin
         {
             var p = Utilities.GetPlayerFromSlot(slot);
             if (p == null || !p.IsValid || !p.PlayerPawn.IsValid) return;
+
+            var flags = p.PlayerPawn.Value?.Flags ?? 0;
+            bool onGround = (flags & (uint)PlayerFlags.FL_ONGROUND) != 0;
+            if (!onGround)
+            {
+                p.PrintToChat(" \x02[NXProject]\x01 Встаньте на землю, чтобы запустить анимацию!");
+                return;
+            }
+
+            if (p.PlayerPawn.Value != null)
+            {
+                p.PlayerPawn.Value.AbsVelocity.X = 0;
+                p.PlayerPawn.Value.AbsVelocity.Y = 0;
+                p.PlayerPawn.Value.AbsVelocity.Z = 0;
+            }
 
             string safeName = p.PlayerName.Replace("\"", "");
             string cmd = isEmote ? $"css_setemote \"{safeName}\" {emoteName}" : $"css_setdance \"{safeName}\" {emoteName}";
