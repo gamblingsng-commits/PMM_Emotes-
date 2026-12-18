@@ -1,15 +1,12 @@
-using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Core.Attributes;
 using CounterStrikeSharp.API.Core.Attributes.Registration;
-using CounterStrikeSharp.API.Core.Capabilities;
 using CounterStrikeSharp.API.Modules.Admin;
 using CounterStrikeSharp.API.Modules.Commands;
 using CounterStrikeSharp.API.Modules.Menu;
-using MenuManager;
 using MySqlConnector;
 
 namespace PMM_Emotes;
@@ -18,14 +15,12 @@ namespace PMM_Emotes;
 public class PmmEmotesPlugin : BasePlugin
 {
     public override string ModuleName => "PMM_Emotes";
-    public override string ModuleVersion => "2.0.0";
+    public override string ModuleVersion => "3.0.0";
     public override string ModuleAuthor => "NXProject";
 
     private const string ConnStr = "Server=mysql.4ebecce1efc.hosting.myjino.ru;Port=3306;Database=j35872801_cs2mg;Uid=j35872801_cs2mg;Pwd=201922lol;";
     private const int ServerId = 1;
 
-    private IMenuApi? _menuApi;
-    private readonly PluginCapability<IMenuApi> _menuCapability = new("menu:nfcore");
     private List<EmoteItemConfig> _emotes = new();
 
     private static readonly Dictionary<string, string> RussianTitles = new(StringComparer.OrdinalIgnoreCase)
@@ -114,39 +109,7 @@ public class PmmEmotesPlugin : BasePlugin
 
     public override void OnAllPluginsLoaded(bool hotReload)
     {
-        _menuApi = _menuCapability.Get();
         LoadEmotesConfig();
-        PrioritizeVipPainter();
-    }
-
-    private void PrioritizeVipPainter()
-    {
-        try
-        {
-            var paintCap = new PluginCapability<object>("pmm:paint");
-            var registry = paintCap.Get();
-            if (registry == null) return;
-
-            var prop = registry.GetType().GetProperty("Painters", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-            if (prop?.GetValue(registry) is System.Collections.IList list && list.Count > 1)
-            {
-                object? vipPainter = null;
-                foreach (var item in list)
-                {
-                    if (item != null && (item.GetType().Assembly.GetName().Name?.Contains("PMM_VIPCore") == true))
-                    {
-                        vipPainter = item;
-                        break;
-                    }
-                }
-                if (vipPainter != null)
-                {
-                    list.Remove(vipPainter);
-                    list.Insert(0, vipPainter);
-                }
-            }
-        }
-        catch { }
     }
 
     private void LoadEmotesConfig()
@@ -229,12 +192,6 @@ public class PmmEmotesPlugin : BasePlugin
 
     private void OpenMainMenu(CCSPlayerController player)
     {
-        if (_menuApi == null)
-        {
-            player.PrintToChat(" \x02[NXProject]\x01 PanoramaMenuManager не загружен.");
-            return;
-        }
-
         if (_emotes.Count == 0) LoadEmotesConfig();
 
         var available = GetAvailableEmotes(player);
@@ -247,17 +204,15 @@ public class PmmEmotesPlugin : BasePlugin
         int dancesCount = available.Count(e => !e.IsEmote);
         int emotesCount = available.Count(e => e.IsEmote);
 
-        var menu = _menuApi.GetMenuForcetype("Эмоции и Танцы", MenuType.PanoramaMenu);
+        var menu = new ChatMenu("Эмоции и Танцы");
         menu.AddMenuOption($"Танцы ({dancesCount})", (p, _) => OpenCategoryMenu(p, "Танцы", e => !e.IsEmote));
         menu.AddMenuOption($"Эмоции ({emotesCount})", (p, _) => OpenCategoryMenu(p, "Эмоции", e => e.IsEmote));
         menu.AddMenuOption($"Все доступные ({available.Count})", (p, _) => OpenCategoryMenu(p, "Все эмоции", _ => true));
-        menu.Open(player);
+        MenuManager.OpenChatMenu(player, menu);
     }
 
     private void OpenCategoryMenu(CCSPlayerController player, string title, Func<EmoteItemConfig, bool> filter)
     {
-        if (_menuApi == null) return;
-
         var list = GetAvailableEmotes(player).Where(filter).ToList();
         if (list.Count == 0)
         {
@@ -265,9 +220,7 @@ public class PmmEmotesPlugin : BasePlugin
             return;
         }
 
-        var menu = _menuApi.GetMenuForcetype(title, MenuType.PanoramaMenu);
-        menu.AddMenuOption("« Назад к категориям", (p, _) => OpenMainMenu(p));
-
+        var menu = new ChatMenu(title);
         foreach (var item in list)
         {
             string ruName = RussianTitles.TryGetValue(item.Name, out var mapped) ? mapped : item.Name;
@@ -277,13 +230,14 @@ public class PmmEmotesPlugin : BasePlugin
             });
         }
 
-        menu.Open(player);
+        MenuManager.OpenChatMenu(player, menu);
     }
 
     private void PlayEmoteForPlayer(CCSPlayerController player, EmoteItemConfig item)
     {
         if (player == null || !player.IsValid || !player.PlayerPawn.IsValid) return;
-        Server.ExecuteCommand($"css_setdance #{player.UserId} {item.Name}");
+        string safeName = player.PlayerName.Replace("\"", "");
+        Server.ExecuteCommand($"css_setdance \"{safeName}\" {item.Name}");
     }
 
     private List<EmoteItemConfig> GetAvailableEmotes(CCSPlayerController player)
