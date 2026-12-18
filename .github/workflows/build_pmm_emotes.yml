@@ -26,4 +26,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: PMM_Emotes
-          path: out/PMM_Emotes/PMM_Emotes.dll
+          path: out/PMM_Emotes/
