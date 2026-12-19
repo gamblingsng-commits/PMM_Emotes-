@@ -47,7 +47,8 @@ public class PmmEmotesPlugin : BasePlugin
     public override string ModuleVersion => "34.5.0";
     public override string ModuleAuthor => "NXProject";
 
-    private const string ConnStr = "Server=mysql.4ebecce1efc.hosting.myjino.ru;Port=3306;Database=j35872801_cs2mg;Uid=j35872801_cs2mg;Pwd=201922lol;";
+    private string _connectionString = string.Empty;
+    private const string DatabaseConfigRelativePath = "csgo/addons/counterstrikesharp/configs/plugins/PMM_Emotes/PMM_Emotes.json";
     private const int ServerId = 1;
     private const string VipLayoutPath = "panorama/layout/custom_game/pmm_vip.xml";
 
@@ -162,6 +163,7 @@ public class PmmEmotesPlugin : BasePlugin
     public override void Load(bool hotReload)
     {
         LoadEmotesConfig();
+        LoadDatabaseConfig();
         RegisterHudClickListener();
         RegisterListener<Listeners.OnClientDisconnect>(slot => CloseEmoteHud(slot));
         RegisterListener<Listeners.OnMapStart>(_ => _activeMenus.Clear());
@@ -286,6 +288,35 @@ public class PmmEmotesPlugin : BasePlugin
             _miSetDialogVar.Invoke(null, new object[] { layout, player, name, val });
         else
             _miSetDialogVar.Invoke(layout, new object[] { player, name, val });
+    }
+
+    private sealed class DatabaseConfig
+    {
+        [JsonPropertyName("ConnectionString")]
+        public string ConnectionString { get; set; } = string.Empty;
+    }
+
+    private void LoadDatabaseConfig()
+    {
+        try
+        {
+            var path = Path.Combine(Server.GameDirectory, DatabaseConfigRelativePath);
+            if (!File.Exists(path))
+            {
+                Console.WriteLine($"[PMM_Emotes] Database config not found: {path}");
+                return;
+            }
+
+            var config = JsonSerializer.Deserialize<DatabaseConfig>(File.ReadAllText(path),
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            _connectionString = config?.ConnectionString?.Trim() ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(_connectionString))
+                Console.WriteLine("[PMM_Emotes] Database ConnectionString is empty; database permissions are disabled.");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[PMM_Emotes] Database config error: {ex.Message}");
+        }
     }
 
     private void LoadEmotesConfig()
@@ -440,7 +471,10 @@ public class PmmEmotesPlugin : BasePlugin
 
         try
         {
-            using var conn = new MySqlConnection(ConnStr);
+            if (string.IsNullOrWhiteSpace(_connectionString))
+                return perms;
+
+            using var conn = new MySqlConnection(_connectionString);
             conn.Open();
 
             const string sql = @"
@@ -668,9 +702,15 @@ public class PmmEmotesPlugin : BasePlugin
     {
         if (player == null || !player.IsValid) return;
 
-        string? trigger = item.Trigger?.FirstOrDefault(t => !string.IsNullOrWhiteSpace(t));
-        if (string.IsNullOrWhiteSpace(trigger)) return;
+        // The plugin's command argument is the configured internal emote/dance name.
+        // Trigger[] contains chat aliases and must not be used as the command argument.
+        string name = item.Name?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(name)) return;
 
-        player.ExecuteClientCommandFromServer($"css_dance_old {trigger}");
+        // Names come from the server-owned FortniteEmotesNDances.json config.
+        // Strip quotes to prevent malformed client-command arguments.
+        name = name.Replace("\"", string.Empty);
+        string command = item.IsEmote ? "css_emote_old" : "css_dance_old";
+        player.ExecuteClientCommandFromServer($"{command} \"{name}\"");
     }
 }
