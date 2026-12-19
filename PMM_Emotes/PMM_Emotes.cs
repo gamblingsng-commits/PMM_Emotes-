@@ -15,7 +15,7 @@ namespace PMM_Emotes;
 public class PmmEmotesPlugin : BasePlugin
 {
     public override string ModuleName => "PMM_Emotes";
-    public override string ModuleVersion => "25.0.0";
+    public override string ModuleVersion => "26.0.0";
     public override string ModuleAuthor => "NXProject";
 
     private const string ConnStr = "Server=mysql.4ebecce1efc.hosting.myjino.ru;Port=3306;Database=j35872801_cs2mg;Uid=j35872801_cs2mg;Pwd=201922lol;";
@@ -210,9 +210,9 @@ public class PmmEmotesPlugin : BasePlugin
         int emotesCount = available.Count(e => e.IsEmote);
 
         var menu = new ChatMenu("МЕНЮ АНИМАЦИЙ");
-        menu.AddMenuOption($"Танцы ({dancesCount})", (p, _) => OpenCategoryMenu(p, "Танцы", e => !e.IsEmote));
-        menu.AddMenuOption($"Эмоции ({emotesCount})", (p, _) => OpenCategoryMenu(p, "Эмоции", e => e.IsEmote));
-        menu.AddMenuOption($"Все доступные ({available.Count})", (p, _) => OpenCategoryMenu(p, "Все анимации", _ => true));
+        menu.AddMenuOption($"Танцы ({dancesCount})", (p, _) => AddTimer(0.15f, () => { if (p.IsValid) OpenCategoryMenu(p, "Танцы", e => !e.IsEmote); }));
+        menu.AddMenuOption($"Эмоции ({emotesCount})", (p, _) => AddTimer(0.15f, () => { if (p.IsValid) OpenCategoryMenu(p, "Эмоции", e => e.IsEmote); }));
+        menu.AddMenuOption($"Все доступные ({available.Count})", (p, _) => AddTimer(0.15f, () => { if (p.IsValid) OpenCategoryMenu(p, "Все анимации", _ => true); }));
         CounterStrikeSharp.API.Modules.Menu.MenuManager.OpenChatMenu(player, menu);
     }
 
@@ -226,7 +226,7 @@ public class PmmEmotesPlugin : BasePlugin
         }
 
         var menu = new ChatMenu(title);
-        menu.AddMenuOption("« Назад", (p, _) => OpenMainMenu(p));
+        menu.AddMenuOption("« Назад", (p, _) => AddTimer(0.15f, () => { if (p.IsValid) OpenMainMenu(p); }));
         foreach (var item in list)
         {
             string ruName = RussianTitles.TryGetValue(item.Name, out var mapped) ? mapped : item.Name;
