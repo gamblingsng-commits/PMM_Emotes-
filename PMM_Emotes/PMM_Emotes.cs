@@ -44,7 +44,7 @@ public class FortniteRootConfig
 public class PmmEmotesPlugin : BasePlugin
 {
     public override string ModuleName => "PMM_Emotes";
-    public override string ModuleVersion => "34.1.0";
+    public override string ModuleVersion => "34.2.0";
     public override string ModuleAuthor => "NXProject";
 
     private const string ConnStr = "Server=mysql.4ebecce1efc.hosting.myjino.ru;Port=3306;Database=j35872801_cs2mg;Uid=j35872801_cs2mg;Pwd=201922lol;";
@@ -175,7 +175,11 @@ public class PmmEmotesPlugin : BasePlugin
         try
         {
             var listenerType = typeof(Listeners).GetNestedType("OnCustomHudClicked", BindingFlags.Public);
-            if (listenerType == null) return;
+            if (listenerType == null)
+            {
+                Console.WriteLine("[PMM_Emotes] OnCustomHudClicked nested type not found.");
+                return;
+            }
 
             var invokeMethod = listenerType.GetMethod("Invoke");
             if (invokeMethod == null) return;
@@ -184,23 +188,16 @@ public class PmmEmotesPlugin : BasePlugin
             MethodInfo? handler = null;
 
             if (parameters.Length == 2)
-            {
                 handler = typeof(PmmEmotesPlugin).GetMethod(nameof(HandleHudClick2), BindingFlags.NonPublic | BindingFlags.Instance);
-            }
             else if (parameters.Length == 3)
-            {
                 handler = typeof(PmmEmotesPlugin).GetMethod(nameof(HandleHudClick3), BindingFlags.NonPublic | BindingFlags.Instance);
-            }
 
             if (handler != null)
             {
                 var del = Delegate.CreateDelegate(listenerType, this, handler);
                 var regMethod = typeof(BasePlugin).GetMethods(BindingFlags.Public | BindingFlags.Instance)
                     .FirstOrDefault(m => m.Name == nameof(RegisterListener) && m.IsGenericMethodDefinition);
-                if (regMethod != null)
-                {
-                    regMethod.MakeGenericMethod(listenerType).Invoke(this, new object[] { del });
-                }
+                regMethod?.MakeGenericMethod(listenerType).Invoke(this, new object[] { del });
             }
         }
         catch (Exception ex)
@@ -231,12 +228,27 @@ public class PmmEmotesPlugin : BasePlugin
         {
             var cssAsm = typeof(CCSCustomHudLayout).Assembly;
             _extType = cssAsm.GetType("CounterStrikeSharp.API.Core.CCSCustomHudLayoutExtensions");
+            if (_extType == null)
+            {
+                _extType = cssAsm.GetTypes().FirstOrDefault(t => t.Name.Contains("CustomHudLayout", StringComparison.OrdinalIgnoreCase) && t != typeof(CCSCustomHudLayout));
+            }
+
             if (_extType != null)
             {
                 _miSetInputCapture = _extType.GetMethod("SetInputCaptureEnabled", BindingFlags.Public | BindingFlags.Static);
                 _miSetHasClass = _extType.GetMethod("SetHasClassForPlayer", BindingFlags.Public | BindingFlags.Static);
                 _miSetDialogVar = _extType.GetMethod("SetDialogVariableStringForPlayer", BindingFlags.Public | BindingFlags.Static);
             }
+
+            if (_miSetHasClass == null || _miSetDialogVar == null)
+            {
+                var allMethods = cssAsm.GetTypes().SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static)).ToList();
+                _miSetInputCapture ??= allMethods.FirstOrDefault(m => m.Name == "SetInputCaptureEnabled");
+                _miSetHasClass ??= allMethods.FirstOrDefault(m => m.Name == "SetHasClassForPlayer");
+                _miSetDialogVar ??= allMethods.FirstOrDefault(m => m.Name == "SetDialogVariableStringForPlayer");
+            }
+
+            Console.WriteLine($"[PMM_Emotes] HUD Reflection: ext={_extType?.FullName ?? "null"}, class={_miSetHasClass != null}, var={_miSetDialogVar != null}, cap={_miSetInputCapture != null}");
         }
         catch (Exception ex)
         {
@@ -248,17 +260,29 @@ public class PmmEmotesPlugin : BasePlugin
 
     private static void SetCapture(CCSCustomHudLayout layout, CCSPlayerController player, bool enabled)
     {
-        _miSetInputCapture?.Invoke(null, new object[] { layout, player, enabled });
+        if (_miSetInputCapture == null) return;
+        if (_miSetInputCapture.IsStatic)
+            _miSetInputCapture.Invoke(null, new object[] { layout, player, enabled });
+        else
+            _miSetInputCapture.Invoke(layout, new object[] { player, enabled });
     }
 
     private static void SetClass(CCSCustomHudLayout layout, CCSPlayerController player, string panel, string cls, bool state)
     {
-        _miSetHasClass?.Invoke(null, new object[] { layout, player, panel, cls, state });
+        if (_miSetHasClass == null) return;
+        if (_miSetHasClass.IsStatic)
+            _miSetHasClass.Invoke(null, new object[] { layout, player, panel, cls, state });
+        else
+            _miSetHasClass.Invoke(layout, new object[] { player, panel, cls, state });
     }
 
     private static void SetVar(CCSCustomHudLayout layout, CCSPlayerController player, string name, string val)
     {
-        _miSetDialogVar?.Invoke(null, new object[] { layout, player, name, val });
+        if (_miSetDialogVar == null) return;
+        if (_miSetDialogVar.IsStatic)
+            _miSetDialogVar.Invoke(null, new object[] { layout, player, name, val });
+        else
+            _miSetDialogVar.Invoke(layout, new object[] { player, name, val });
     }
 
     private void LoadEmotesConfig()
@@ -469,6 +493,7 @@ public class PmmEmotesPlugin : BasePlugin
             var layout = Utilities.CreateEntityByName<CCSCustomHudLayout>("custom_hud_layout");
             if (layout == null || !layout.IsValid)
             {
+                Console.WriteLine("[PMM_Emotes] custom_hud_layout entity could not be created.");
                 OpenFallbackMenu(player, title, items);
                 return;
             }
@@ -496,7 +521,7 @@ public class PmmEmotesPlugin : BasePlugin
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"[PMM_Emotes] CustomHud error, fallback to MenuManager: {ex.Message}");
+            Console.WriteLine($"[PMM_Emotes] CustomHud error: {ex}");
             OpenFallbackMenu(player, title, items);
         }
     }
@@ -644,6 +669,13 @@ public class PmmEmotesPlugin : BasePlugin
         string? trigger = item.Trigger?.FirstOrDefault(t => !string.IsNullOrWhiteSpace(t));
         if (string.IsNullOrWhiteSpace(trigger)) return;
 
-        player.ExecuteClientCommandFromServer($"css_dance_old {trigger}");
+        if (item.IsEmote)
+        {
+            player.ExecuteClientCommandFromServer($"css_emote_old {trigger}");
+        }
+        else
+        {
+            player.ExecuteClientCommandFromServer($"css_dance_old {trigger}");
+        }
     }
 }
