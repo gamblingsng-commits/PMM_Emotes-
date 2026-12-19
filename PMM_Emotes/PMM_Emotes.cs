@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using CounterStrikeSharp.API;
@@ -18,7 +17,7 @@ namespace PMM_Emotes;
 public class PmmEmotesPlugin : BasePlugin
 {
     public override string ModuleName => "PMM_Emotes";
-    public override string ModuleVersion => "18.0.0";
+    public override string ModuleVersion => "20.0.0";
     public override string ModuleAuthor => "NXProject";
 
     private const string ConnStr = "Server=mysql.4ebecce1efc.hosting.myjino.ru;Port=3306;Database=j35872801_cs2mg;Uid=j35872801_cs2mg;Pwd=201922lol;";
@@ -27,8 +26,6 @@ public class PmmEmotesPlugin : BasePlugin
     private IMenuApi? _menuApi;
     private readonly PluginCapability<IMenuApi> _menuCapability = new("menu:nfcore");
     private List<EmoteItemConfig> _emotes = new();
-    private MethodInfo? _getHudMethod;
-    private MethodInfo? _setDialogVarMethod;
 
     private static readonly Dictionary<string, string> RussianTitles = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -113,50 +110,10 @@ public class PmmEmotesPlugin : BasePlugin
         ["Emote_Youre_Awesome"] = "Ты супер!",
         ["Emote_Zippy_Dance"] = "Энергичный танец"
     };
-
     public override void OnAllPluginsLoaded(bool hotReload)
     {
         _menuApi = _menuCapability.Get();
         LoadEmotesConfig();
-        InitHudReflection();
-    }
-
-    private void InitHudReflection()
-    {
-        try
-        {
-            foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
-            {
-                var extType = asm.GetType("CounterStrikeSharp.API.Core.CCSCustomHudLayoutExtensions");
-                if (extType != null)
-                {
-                    _getHudMethod = extType.GetMethod("GetCustomHudLayout", BindingFlags.Public | BindingFlags.Static);
-                    break;
-                }
-            }
-        }
-        catch { }
-    }
-
-    private void PatchHeaderOnce(CCSPlayerController player, int count)
-    {
-        if (player == null || !player.IsValid || player.IsBot || _getHudMethod == null) return;
-        try
-        {
-            var hud = _getHudMethod.Invoke(null, new object[] { player });
-            if (hud == null) return;
-
-            _setDialogVarMethod ??= hud.GetType().GetMethod("SetDialogVariableStringForPlayer", BindingFlags.Public | BindingFlags.Instance);
-            if (_setDialogVarMethod != null)
-            {
-                _setDialogVarMethod.Invoke(hud, new object[] { player, "vip_brand", "ANIM" });
-                _setDialogVarMethod.Invoke(hud, new object[] { player, "vip_group", "МЕНЮ АНИМАЦИЙ" });
-                _setDialogVarMethod.Invoke(hud, new object[] { player, "vip_exp_pre", "доступно:" });
-                _setDialogVarMethod.Invoke(hud, new object[] { player, "vip_exp_date", $"{count} шт." });
-                _setDialogVarMethod.Invoke(hud, new object[] { player, "vip_exp_left", "" });
-            }
-        }
-        catch { }
     }
 
     private void LoadEmotesConfig()
@@ -245,6 +202,8 @@ public class PmmEmotesPlugin : BasePlugin
 
     private void OpenMainMenu(CCSPlayerController player)
     {
+        if (_menuApi == null) _menuApi = _menuCapability.Get();
+        if (_menuApi == null) return;
         if (_emotes.Count == 0) LoadEmotesConfig();
 
         var available = GetAvailableEmotes(player);
@@ -257,40 +216,32 @@ public class PmmEmotesPlugin : BasePlugin
         int dancesCount = available.Count(e => !e.IsEmote);
         int emotesCount = available.Count(e => e.IsEmote);
 
-        var menu = new ChatMenu("Эмоции и Танцы");
+        var menu = _menuApi.GetMenuForcetype("МЕНЮ АНИМАЦИЙ", MenuType.PanoramaMenu);
         menu.AddMenuOption($"Танцы ({dancesCount})", (p, _) => OpenCategoryMenu(p, "Танцы", e => !e.IsEmote));
         menu.AddMenuOption($"Эмоции ({emotesCount})", (p, _) => OpenCategoryMenu(p, "Эмоции", e => e.IsEmote));
-        menu.AddMenuOption($"Все доступные ({available.Count})", (p, _) => OpenCategoryMenu(p, "Все эмоции и танцы", _ => true));
-        CounterStrikeSharp.API.Modules.Menu.MenuManager.OpenChatMenu(player, menu);
-
-        int count = available.Count;
-        AddTimer(0.45f, () => PatchHeaderOnce(player, count));
+        menu.AddMenuOption($"Все доступные ({available.Count})", (p, _) => OpenCategoryMenu(p, "Все анимации", _ => true));
+        menu.Open(player);
     }
 
     private void OpenCategoryMenu(CCSPlayerController player, string title, Func<EmoteItemConfig, bool> filter)
     {
-        var allAvailable = GetAvailableEmotes(player);
-        var list = allAvailable.Where(filter).ToList();
+        if (_menuApi == null) return;
+
+        var list = GetAvailableEmotes(player).Where(filter).ToList();
         if (list.Count == 0)
         {
             player.PrintToChat($" \x04[NXProject]\x01 В категории «{title}» пока нет купленных позиций.");
             return;
         }
 
-        var menu = new ChatMenu(title);
+        var menu = _menuApi.GetMenuForcetype(title, MenuType.PanoramaMenu);
+        menu.AddMenuOption("« Назад", (p, _) => OpenMainMenu(p));
         foreach (var item in list)
         {
             string ruName = RussianTitles.TryGetValue(item.Name, out var mapped) ? mapped : item.Name;
-            menu.AddMenuOption(ruName, (p, _) =>
-            {
-                PlayEmoteForPlayer(p, item);
-            });
+            menu.AddMenuOption(ruName, (p, _) => PlayEmoteForPlayer(p, item));
         }
-
-        CounterStrikeSharp.API.Modules.Menu.MenuManager.OpenChatMenu(player, menu);
-
-        int count = allAvailable.Count;
-        AddTimer(0.45f, () => PatchHeaderOnce(player, count));
+        menu.Open(player);
     }
 
     private void PlayEmoteForPlayer(CCSPlayerController player, EmoteItemConfig item)
@@ -301,7 +252,7 @@ public class PmmEmotesPlugin : BasePlugin
         string emoteName = item.Name;
         bool isEmote = item.IsEmote;
 
-        AddTimer(0.35f, () =>
+        AddTimer(0.25f, () =>
         {
             var p = Utilities.GetPlayerFromSlot(slot);
             if (p == null || !p.IsValid || !p.PlayerPawn.IsValid) return;
@@ -309,13 +260,6 @@ public class PmmEmotesPlugin : BasePlugin
             var pawn = p.PlayerPawn.Value;
             if (pawn != null)
             {
-                bool onGround = (pawn.Flags & 1u) != 0;
-                if (!onGround)
-                {
-                    p.PrintToChat(" \x02[NXProject]\x01 Встаньте на землю, чтобы запустить анимацию!");
-                    return;
-                }
-
                 pawn.AbsVelocity.X = 0;
                 pawn.AbsVelocity.Y = 0;
                 pawn.AbsVelocity.Z = 0;
