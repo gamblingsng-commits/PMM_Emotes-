@@ -43,7 +43,7 @@ public class FortniteRootConfig
 public class PmmEmotesPlugin : BasePlugin
 {
     public override string ModuleName => "PMM_Emotes";
-    public override string ModuleVersion => "33.3.0";
+    public override string ModuleVersion => "33.4.0";
     public override string ModuleAuthor => "NXProject";
 
     private const string ConnStr = "Server=mysql.4ebecce1efc.hosting.myjino.ru;Port=3306;Database=j35872801_cs2mg;Uid=j35872801_cs2mg;Pwd=201922lol;";
@@ -117,6 +117,9 @@ public class PmmEmotesPlugin : BasePlugin
         ["Emote_PopLock"] = "Поп-лок",
         ["Emote_PopRock"] = "Поп-рок",
         ["Emote_RobotDance"] = "Танец робота",
+        ["Emote_RockPaperScissors_Rock"] = "КНБ: Камень",
+        ["Emote_RockPaperScissors_Paper"] = "КНБ: Бумага",
+        ["Emote_RockPaperScissors_Scissor"] = "КНБ: Ножницы",
         ["Emote_RockPaperScissor_Rock"] = "КНБ: Камень",
         ["Emote_RockPaperScissor_Paper"] = "КНБ: Бумага",
         ["Emote_RockPaperScissor_Scissor"] = "КНБ: Ножницы",
@@ -174,7 +177,9 @@ public class PmmEmotesPlugin : BasePlugin
 
             var options = new JsonSerializerOptions
             {
-                PropertyNameCaseInsensitive = true
+                PropertyNameCaseInsensitive = true,
+                ReadCommentHandling = JsonCommentHandling.Skip,
+                AllowTrailingCommas = true
             };
 
             var root = JsonSerializer.Deserialize<FortniteRootConfig>(cleanJson, options);
@@ -200,8 +205,6 @@ public class PmmEmotesPlugin : BasePlugin
         AddTimer(0.25f, () =>
         {
             if (player == null || !player.IsValid) return;
-            if (_emotes.Count == 0) LoadEmotesConfig();
-
             var available = GetAvailableEmotes(player, _ => true);
             if (available.Count == 0)
             {
@@ -223,8 +226,6 @@ public class PmmEmotesPlugin : BasePlugin
         AddTimer(0.25f, () =>
         {
             if (player == null || !player.IsValid) return;
-            if (_emotes.Count == 0) LoadEmotesConfig();
-
             var available = GetAvailableEmotes(player, e => !e.IsEmote);
             if (available.Count == 0)
             {
@@ -249,28 +250,32 @@ public class PmmEmotesPlugin : BasePlugin
         {
             if (!filter(item)) continue;
 
-            var validPerms = item.Permission?
+            var itemPerms = item.Permission?
                 .Where(p => !string.IsNullOrWhiteSpace(p))
                 .Select(p => p.Trim())
                 .ToList() ?? new List<string>();
 
-            if (validPerms.Count == 0)
+            if (itemPerms.Count == 0)
             {
                 result.Add(item);
                 continue;
             }
 
             bool hasAccess = false;
-            foreach (var p in validPerms)
+            foreach (var rawPerm in itemPerms)
             {
-                string cleanPerm = p.StartsWith("@emote/", StringComparison.OrdinalIgnoreCase) ? p.Substring(7) : p;
-                string fullPerm = $"@emote/{cleanPerm}";
+                string withPrefix = rawPerm.StartsWith("@emote/", StringComparison.OrdinalIgnoreCase)
+                    ? rawPerm
+                    : $"@emote/{rawPerm}";
+                string withoutPrefix = rawPerm.StartsWith("@emote/", StringComparison.OrdinalIgnoreCase)
+                    ? rawPerm.Substring(7)
+                    : rawPerm;
 
-                if (dbPerms.Contains(p) ||
-                    dbPerms.Contains(cleanPerm) ||
-                    dbPerms.Contains(fullPerm) ||
-                    AdminManager.PlayerHasPermissions(player, p) ||
-                    AdminManager.PlayerHasPermissions(player, fullPerm))
+                if (dbPerms.Contains(rawPerm) ||
+                    dbPerms.Contains(withPrefix) ||
+                    dbPerms.Contains(withoutPrefix) ||
+                    AdminManager.PlayerHasPermissions(player, rawPerm) ||
+                    AdminManager.PlayerHasPermissions(player, withPrefix))
                 {
                     hasAccess = true;
                     break;
@@ -306,10 +311,11 @@ public class PmmEmotesPlugin : BasePlugin
             conn.Open();
 
             const string sql = @"
-                SELECT s.flags, s.expires, s.server_id
+                SELECT s.flags, s.expires
                 FROM as_admins_servers s
                 INNER JOIN as_admins a ON a.id = s.admin_id
-                WHERE TRIM(a.steamid) IN (@sid64, @steam1, @steam0, @steam3, @accid)";
+                WHERE TRIM(a.steamid) IN (@sid64, @steam1, @steam0, @steam3, @accid)
+                  AND (s.server_id = @srvid OR s.server_id = 0 OR s.server_id IS NULL)";
 
             using var cmd = new MySqlCommand(sql, conn);
             cmd.Parameters.AddWithValue("@sid64", sid64Str);
@@ -317,14 +323,12 @@ public class PmmEmotesPlugin : BasePlugin
             cmd.Parameters.AddWithValue("@steam0", steam0);
             cmd.Parameters.AddWithValue("@steam3", steam3);
             cmd.Parameters.AddWithValue("@accid", accId);
+            cmd.Parameters.AddWithValue("@srvid", ServerId);
 
             long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             using var reader = cmd.ExecuteReader();
             while (reader.Read())
             {
-                int srvId = reader.IsDBNull(2) ? 0 : reader.GetInt32(2);
-                if (srvId != 0 && srvId != ServerId) continue;
-
                 long expires = reader.IsDBNull(1) ? 0 : reader.GetInt64(1);
                 if (expires != 0 && expires <= now) continue;
 
@@ -378,7 +382,6 @@ public class PmmEmotesPlugin : BasePlugin
         string? trigger = item.Trigger?.FirstOrDefault(t => !string.IsNullOrWhiteSpace(t));
         if (string.IsNullOrWhiteSpace(trigger)) return;
 
-        string cmd = item.IsEmote ? "css_emote_old" : "css_dance_old";
-        player.ExecuteClientCommandFromServer($"{cmd} {trigger}");
+        player.ExecuteClientCommandFromServer($"css_dance_old {trigger}");
     }
 }
