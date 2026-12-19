@@ -44,7 +44,7 @@ public class FortniteRootConfig
 public class PmmEmotesPlugin : BasePlugin
 {
     public override string ModuleName => "PMM_Emotes";
-    public override string ModuleVersion => "34.4.0";
+    public override string ModuleVersion => "34.5.0";
     public override string ModuleAuthor => "NXProject";
 
     private const string ConnStr = "Server=mysql.4ebecce1efc.hosting.myjino.ru;Port=3306;Database=j35872801_cs2mg;Uid=j35872801_cs2mg;Pwd=201922lol;";
@@ -56,6 +56,9 @@ public class PmmEmotesPlugin : BasePlugin
     private List<EmoteItemConfig> _emotes = new();
     private readonly Dictionary<int, EmoteMenuState> _activeMenus = new();
 
+    private static Type? _hudType;
+    private static PropertyInfo? _piStrLayout;
+    private static MethodInfo? _miCreateEntity;
     private static MethodInfo? _miSetInputCapture;
     private static MethodInfo? _miSetHasClass;
     private static MethodInfo? _miSetDialogVar;
@@ -66,7 +69,7 @@ public class PmmEmotesPlugin : BasePlugin
         public string Title { get; set; } = string.Empty;
         public List<EmoteItemConfig> Items { get; set; } = new();
         public int Page { get; set; }
-        public CCSCustomHudLayout? Layout { get; set; }
+        public CBaseEntity? Layout { get; set; }
     }
 
     private static readonly Dictionary<string, string> RussianTitles = new(StringComparer.OrdinalIgnoreCase)
@@ -206,7 +209,7 @@ public class PmmEmotesPlugin : BasePlugin
         ProcessHudClick(player, buttonId);
     }
 
-    private void HandleHudClick3(CCSPlayerController player, CCSCustomHudLayout layout, string buttonId)
+    private void HandleHudClick3(CCSPlayerController player, CBaseEntity layout, string buttonId)
     {
         if (_activeMenus.TryGetValue(player.Slot, out var st) && st.Layout != null && st.Layout.Handle != layout.Handle)
             return;
@@ -216,14 +219,24 @@ public class PmmEmotesPlugin : BasePlugin
     private static bool EnsureHudReflection()
     {
         if (_reflectionInitialized)
-            return _miSetHasClass != null && _miSetDialogVar != null;
+            return _hudType != null && _miCreateEntity != null && _piStrLayout != null && _miSetHasClass != null && _miSetDialogVar != null;
 
         _reflectionInitialized = true;
         try
         {
-            var cssAsm = typeof(CCSCustomHudLayout).Assembly;
-            var extType = cssAsm.GetType("CounterStrikeSharp.API.Core.CCSCustomHudLayoutExtensions");
+            var cssAsm = typeof(BasePlugin).Assembly;
+            _hudType = cssAsm.GetType("CounterStrikeSharp.API.Core.CCSCustomHudLayout");
 
+            if (_hudType != null)
+            {
+                _piStrLayout = _hudType.GetProperty("StrLayout", BindingFlags.Public | BindingFlags.Instance);
+                var genCreate = typeof(Utilities).GetMethods(BindingFlags.Public | BindingFlags.Static)
+                    .FirstOrDefault(m => m.Name == nameof(Utilities.CreateEntityByName) && m.IsGenericMethodDefinition);
+                if (genCreate != null)
+                    _miCreateEntity = genCreate.MakeGenericMethod(_hudType);
+            }
+
+            var extType = cssAsm.GetType("CounterStrikeSharp.API.Core.CCSCustomHudLayoutExtensions");
             if (extType != null)
             {
                 _miSetInputCapture = extType.GetMethod("SetInputCaptureEnabled", BindingFlags.Public | BindingFlags.Static);
@@ -231,25 +244,24 @@ public class PmmEmotesPlugin : BasePlugin
                 _miSetDialogVar = extType.GetMethod("SetDialogVariableStringForPlayer", BindingFlags.Public | BindingFlags.Static);
             }
 
-            if (_miSetHasClass == null || _miSetDialogVar == null)
+            if (_hudType != null && (_miSetHasClass == null || _miSetDialogVar == null))
             {
-                var hudType = typeof(CCSCustomHudLayout);
-                _miSetInputCapture ??= hudType.GetMethod("SetInputCaptureEnabled", BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static);
-                _miSetHasClass ??= hudType.GetMethod("SetHasClassForPlayer", BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static);
-                _miSetDialogVar ??= hudType.GetMethod("SetDialogVariableStringForPlayer", BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static);
+                _miSetInputCapture ??= _hudType.GetMethod("SetInputCaptureEnabled", BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static);
+                _miSetHasClass ??= _hudType.GetMethod("SetHasClassForPlayer", BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static);
+                _miSetDialogVar ??= _hudType.GetMethod("SetDialogVariableStringForPlayer", BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static);
             }
 
-            Console.WriteLine($"[PMM_Emotes] HUD Reflection: ext={extType?.FullName ?? "null"}, class={_miSetHasClass != null}, var={_miSetDialogVar != null}, cap={_miSetInputCapture != null}");
+            Console.WriteLine($"[PMM_Emotes] HUD Reflection: hud={_hudType != null}, ext={extType != null}, class={_miSetHasClass != null}, var={_miSetDialogVar != null}, cap={_miSetInputCapture != null}");
         }
         catch (Exception ex)
         {
             Console.WriteLine($"[PMM_Emotes] Hud reflection error: {ex.Message}");
         }
 
-        return _miSetHasClass != null && _miSetDialogVar != null;
+        return _hudType != null && _miCreateEntity != null && _piStrLayout != null && _miSetHasClass != null && _miSetDialogVar != null;
     }
 
-    private static void SetCapture(CCSCustomHudLayout layout, CCSPlayerController player, bool enabled)
+    private static void SetCapture(CBaseEntity layout, CCSPlayerController player, bool enabled)
     {
         if (_miSetInputCapture == null) return;
         if (_miSetInputCapture.IsStatic)
@@ -258,7 +270,7 @@ public class PmmEmotesPlugin : BasePlugin
             _miSetInputCapture.Invoke(layout, new object[] { player, enabled });
     }
 
-    private static void SetClass(CCSCustomHudLayout layout, CCSPlayerController player, string panel, string cls, bool state)
+    private static void SetClass(CBaseEntity layout, CCSPlayerController player, string panel, string cls, bool state)
     {
         if (_miSetHasClass == null) return;
         if (_miSetHasClass.IsStatic)
@@ -267,7 +279,7 @@ public class PmmEmotesPlugin : BasePlugin
             _miSetHasClass.Invoke(layout, new object[] { player, panel, cls, state });
     }
 
-    private static void SetVar(CCSCustomHudLayout layout, CCSPlayerController player, string name, string val)
+    private static void SetVar(CBaseEntity layout, CCSPlayerController player, string name, string val)
     {
         if (_miSetDialogVar == null) return;
         if (_miSetDialogVar.IsStatic)
@@ -481,14 +493,14 @@ public class PmmEmotesPlugin : BasePlugin
 
             CloseEmoteHud(player.Slot);
 
-            var layout = Utilities.CreateEntityByName<CCSCustomHudLayout>("custom_hud_layout");
+            var layout = _miCreateEntity!.Invoke(null, new object[] { "custom_hud_layout" }) as CBaseEntity;
             if (layout == null || !layout.IsValid)
             {
                 OpenFallbackMenu(player, title, items);
                 return;
             }
 
-            layout.StrLayout = VipLayoutPath;
+            _piStrLayout!.SetValue(layout, VipLayoutPath);
             layout.DispatchSpawn();
 
             var state = new EmoteMenuState
