@@ -4,11 +4,9 @@ using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Core.Attributes;
 using CounterStrikeSharp.API.Core.Attributes.Registration;
-using CounterStrikeSharp.API.Core.Capabilities;
 using CounterStrikeSharp.API.Modules.Admin;
 using CounterStrikeSharp.API.Modules.Commands;
 using CounterStrikeSharp.API.Modules.Menu;
-using MenuManager;
 using MySqlConnector;
 
 namespace PMM_Emotes;
@@ -17,14 +15,12 @@ namespace PMM_Emotes;
 public class PmmEmotesPlugin : BasePlugin
 {
     public override string ModuleName => "PMM_Emotes";
-    public override string ModuleVersion => "20.0.0";
+    public override string ModuleVersion => "25.0.0";
     public override string ModuleAuthor => "NXProject";
 
     private const string ConnStr = "Server=mysql.4ebecce1efc.hosting.myjino.ru;Port=3306;Database=j35872801_cs2mg;Uid=j35872801_cs2mg;Pwd=201922lol;";
     private const int ServerId = 1;
 
-    private IMenuApi? _menuApi;
-    private readonly PluginCapability<IMenuApi> _menuCapability = new("menu:nfcore");
     private List<EmoteItemConfig> _emotes = new();
 
     private static readonly Dictionary<string, string> RussianTitles = new(StringComparer.OrdinalIgnoreCase)
@@ -112,7 +108,6 @@ public class PmmEmotesPlugin : BasePlugin
     };
     public override void OnAllPluginsLoaded(bool hotReload)
     {
-        _menuApi = _menuCapability.Get();
         LoadEmotesConfig();
     }
 
@@ -202,8 +197,6 @@ public class PmmEmotesPlugin : BasePlugin
 
     private void OpenMainMenu(CCSPlayerController player)
     {
-        if (_menuApi == null) _menuApi = _menuCapability.Get();
-        if (_menuApi == null) return;
         if (_emotes.Count == 0) LoadEmotesConfig();
 
         var available = GetAvailableEmotes(player);
@@ -216,17 +209,15 @@ public class PmmEmotesPlugin : BasePlugin
         int dancesCount = available.Count(e => !e.IsEmote);
         int emotesCount = available.Count(e => e.IsEmote);
 
-        var menu = _menuApi.GetMenuForcetype("МЕНЮ АНИМАЦИЙ", MenuType.PanoramaMenu);
+        var menu = new ChatMenu("МЕНЮ АНИМАЦИЙ");
         menu.AddMenuOption($"Танцы ({dancesCount})", (p, _) => OpenCategoryMenu(p, "Танцы", e => !e.IsEmote));
         menu.AddMenuOption($"Эмоции ({emotesCount})", (p, _) => OpenCategoryMenu(p, "Эмоции", e => e.IsEmote));
         menu.AddMenuOption($"Все доступные ({available.Count})", (p, _) => OpenCategoryMenu(p, "Все анимации", _ => true));
-        menu.Open(player);
+        CounterStrikeSharp.API.Modules.Menu.MenuManager.OpenChatMenu(player, menu);
     }
 
     private void OpenCategoryMenu(CCSPlayerController player, string title, Func<EmoteItemConfig, bool> filter)
     {
-        if (_menuApi == null) return;
-
         var list = GetAvailableEmotes(player).Where(filter).ToList();
         if (list.Count == 0)
         {
@@ -234,40 +225,31 @@ public class PmmEmotesPlugin : BasePlugin
             return;
         }
 
-        var menu = _menuApi.GetMenuForcetype(title, MenuType.PanoramaMenu);
+        var menu = new ChatMenu(title);
         menu.AddMenuOption("« Назад", (p, _) => OpenMainMenu(p));
         foreach (var item in list)
         {
             string ruName = RussianTitles.TryGetValue(item.Name, out var mapped) ? mapped : item.Name;
             menu.AddMenuOption(ruName, (p, _) => PlayEmoteForPlayer(p, item));
         }
-        menu.Open(player);
+        CounterStrikeSharp.API.Modules.Menu.MenuManager.OpenChatMenu(player, menu);
     }
 
     private void PlayEmoteForPlayer(CCSPlayerController player, EmoteItemConfig item)
     {
-        if (player == null || !player.IsValid || !player.PlayerPawn.IsValid) return;
+        if (player == null || !player.IsValid) return;
 
         int slot = player.Slot;
         string emoteName = item.Name;
         bool isEmote = item.IsEmote;
 
-        AddTimer(0.25f, () =>
+        AddTimer(0.2f, () =>
         {
             var p = Utilities.GetPlayerFromSlot(slot);
-            if (p == null || !p.IsValid || !p.PlayerPawn.IsValid) return;
+            if (p == null || !p.IsValid) return;
 
-            var pawn = p.PlayerPawn.Value;
-            if (pawn != null)
-            {
-                pawn.AbsVelocity.X = 0;
-                pawn.AbsVelocity.Y = 0;
-                pawn.AbsVelocity.Z = 0;
-            }
-
-            string safeName = p.PlayerName.Replace("\"", "");
-            string cmd = isEmote ? $"css_setemote \"{safeName}\" {emoteName}" : $"css_setdance \"{safeName}\" {emoteName}";
-            Server.ExecuteCommand(cmd);
+            string cmd = isEmote ? $"css_emote_old {emoteName}" : $"css_dance_old {emoteName}";
+            p.ExecuteClientCommandFromServer(cmd);
         });
     }
 
