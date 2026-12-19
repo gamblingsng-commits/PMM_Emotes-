@@ -43,15 +43,25 @@ public class FortniteRootConfig
 public class PmmEmotesPlugin : BasePlugin
 {
     public override string ModuleName => "PMM_Emotes";
-    public override string ModuleVersion => "33.4.0";
+    public override string ModuleVersion => "34.0.0";
     public override string ModuleAuthor => "NXProject";
 
     private const string ConnStr = "Server=mysql.4ebecce1efc.hosting.myjino.ru;Port=3306;Database=j35872801_cs2mg;Uid=j35872801_cs2mg;Pwd=201922lol;";
     private const int ServerId = 1;
+    private const string VipLayoutPath = "panorama/layout/custom_game/pmm_vip.xml";
 
     private IMenuApi? _menuApi;
     private readonly PluginCapability<IMenuApi> _menuCapability = new("menu:nfcore");
     private List<EmoteItemConfig> _emotes = new();
+    private readonly Dictionary<int, EmoteMenuState> _activeMenus = new();
+
+    private sealed class EmoteMenuState
+    {
+        public string Title { get; set; } = string.Empty;
+        public List<EmoteItemConfig> Items { get; set; } = new();
+        public int Page { get; set; }
+        public CCSCustomHudLayout? Layout { get; set; }
+    }
 
     private static readonly Dictionary<string, string> RussianTitles = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -143,6 +153,9 @@ public class PmmEmotesPlugin : BasePlugin
     public override void Load(bool hotReload)
     {
         LoadEmotesConfig();
+        RegisterListener<Listeners.OnCustomHudClicked>(OnCustomHudClicked);
+        RegisterListener<Listeners.OnClientDisconnect>(slot => CloseEmoteHud(slot));
+        RegisterListener<Listeners.OnMapStart>(_ => _activeMenus.Clear());
     }
 
     public override void OnAllPluginsLoaded(bool hotReload)
@@ -165,11 +178,7 @@ public class PmmEmotesPlugin : BasePlugin
                 "FortniteEmotesNDances.json"
             );
 
-            if (!File.Exists(cfgPath))
-            {
-                Console.WriteLine($"[PMM_Emotes] Config not found: {cfgPath}");
-                return;
-            }
+            if (!File.Exists(cfgPath)) return;
 
             var lines = File.ReadAllLines(cfgPath)
                 .Where(l => !l.TrimStart().StartsWith("//"));
@@ -186,7 +195,6 @@ public class PmmEmotesPlugin : BasePlugin
             if (root?.EmoteDances != null)
             {
                 _emotes = root.EmoteDances;
-                Console.WriteLine($"[PMM_Emotes] Loaded {_emotes.Count} emotes from config.");
             }
         }
         catch (Exception ex)
@@ -212,7 +220,7 @@ public class PmmEmotesPlugin : BasePlugin
                 return;
             }
 
-            OpenListMenu(player, $"★ NXPROJECT • ЭМОЦИИ ({available.Count})", available);
+            OpenEmoteHud(player, $"ЭМОЦИИ ({available.Count})", available);
         }, TimerFlags.STOP_ON_MAPCHANGE);
     }
 
@@ -233,7 +241,7 @@ public class PmmEmotesPlugin : BasePlugin
                 return;
             }
 
-            OpenListMenu(player, $"★ NXPROJECT • ТАНЦЫ ({available.Count})", available);
+            OpenEmoteHud(player, $"ТАНЦЫ ({available.Count})", available);
         }, TimerFlags.STOP_ON_MAPCHANGE);
     }
 
@@ -348,7 +356,159 @@ public class PmmEmotesPlugin : BasePlugin
         return perms;
     }
 
-    private void OpenListMenu(CCSPlayerController player, string title, List<EmoteItemConfig> items)
+    private void OpenEmoteHud(CCSPlayerController player, string title, List<EmoteItemConfig> items)
+    {
+        try
+        {
+            CloseEmoteHud(player.Slot);
+
+            var layout = Utilities.CreateEntityByName<CCSCustomHudLayout>("custom_hud_layout");
+            if (layout == null || !layout.IsValid)
+            {
+                OpenFallbackMenu(player, title, items);
+                return;
+            }
+
+            layout.StrLayout = VipLayoutPath;
+            layout.DispatchSpawn();
+
+            var state = new EmoteMenuState
+            {
+                Title = title,
+                Items = items,
+                Page = 0,
+                Layout = layout
+            };
+            _activeMenus[player.Slot] = state;
+
+            RenderEmoteHud(player, state);
+
+            AddTimer(0.15f, () =>
+            {
+                if (player == null || !player.IsValid) return;
+                if (!_activeMenus.TryGetValue(player.Slot, out var st) || st.Layout == null || !st.Layout.IsValid) return;
+                st.Layout.SetInputCaptureEnabled(player, true);
+            }, TimerFlags.STOP_ON_MAPCHANGE);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[PMM_Emotes] CustomHud error, fallback to MenuManager: {ex.Message}");
+            OpenFallbackMenu(player, title, items);
+        }
+    }
+
+    private void RenderEmoteHud(CCSPlayerController player, EmoteMenuState state)
+    {
+        if (state.Layout == null || !state.Layout.IsValid) return;
+
+        var layout = state.Layout;
+        const int perPage = 12;
+        int totalPages = Math.Max(1, (int)Math.Ceiling(state.Items.Count / (double)perPage));
+        state.Page = Math.Clamp(state.Page, 0, totalPages - 1);
+
+        layout.SetHasClassForPlayer(player, "vip-root", "grp-platinum", true);
+        layout.SetHasClassForPlayer(player, "vip-root", "menu-glow", true);
+        layout.SetHasClassForPlayer(player, "vip-root", "pos-center", true);
+        layout.SetHasClassForPlayer(player, "vip-root", "view-main", true);
+        layout.SetHasClassForPlayer(player, "vip-root", "view-list", false);
+        layout.SetHasClassForPlayer(player, "vip-root", "view-pick", false);
+        layout.SetHasClassForPlayer(player, "vip-root", "has-pages", totalPages > 1);
+        layout.SetHasClassForPlayer(player, "vip-root", "has-gear", false);
+        layout.SetHasClassForPlayer(player, "vip-root", "has-back", false);
+
+        layout.SetDialogVariableStringForPlayer(player, "vip_brand", "NX");
+        layout.SetDialogVariableStringForPlayer(player, "vip_nick", player.PlayerName);
+        layout.SetDialogVariableStringForPlayer(player, "vip_group", state.Title);
+        layout.SetDialogVariableStringForPlayer(player, "vip_exp_pre", "");
+        layout.SetDialogVariableStringForPlayer(player, "vip_exp_date", "nxproject.ru");
+        layout.SetDialogVariableStringForPlayer(player, "vip_exp_left", "");
+        layout.SetDialogVariableStringForPlayer(player, "vip_use", "▶ ИСП.");
+        layout.SetDialogVariableStringForPlayer(player, "vip_page", $"{state.Page + 1} / {totalPages}");
+
+        int start = state.Page * perPage;
+        for (int i = 0; i < perPage; i++)
+        {
+            string tileId = $"vt-{i}";
+            int idx = start + i;
+            if (idx < state.Items.Count)
+            {
+                var item = state.Items[idx];
+                string displayTitle = RussianTitles.TryGetValue(item.Name, out var ru) ? ru : item.Name;
+                string subDesc = item.IsEmote ? "Эмоция" : "Танец";
+
+                layout.SetHasClassForPlayer(player, tileId, "vip-hidden", false);
+                layout.SetHasClassForPlayer(player, tileId, "k-action", true);
+                layout.SetHasClassForPlayer(player, tileId, "k-toggle", false);
+                layout.SetHasClassForPlayer(player, tileId, "k-select", false);
+                layout.SetHasClassForPlayer(player, tileId, "on", true);
+
+                layout.SetDialogVariableStringForPlayer(player, $"vtn{i}", displayTitle);
+                layout.SetDialogVariableStringForPlayer(player, $"vts{i}", subDesc);
+            }
+            else
+            {
+                layout.SetHasClassForPlayer(player, tileId, "vip-hidden", true);
+            }
+        }
+    }
+
+    private void OnCustomHudClicked(CCSPlayerController player, string buttonId)
+    {
+        if (player == null || !player.IsValid) return;
+        if (!_activeMenus.TryGetValue(player.Slot, out var state)) return;
+
+        if (buttonId == "vip-close")
+        {
+            CloseEmoteHud(player.Slot, player);
+            return;
+        }
+
+        if (buttonId == "vip-prev")
+        {
+            state.Page--;
+            RenderEmoteHud(player, state);
+            return;
+        }
+
+        if (buttonId == "vip-next")
+        {
+            state.Page++;
+            RenderEmoteHud(player, state);
+            return;
+        }
+
+        if (buttonId.StartsWith("vt-", StringComparison.Ordinal))
+        {
+            if (int.TryParse(buttonId.Substring(3), out int localIdx))
+            {
+                int globalIdx = (state.Page * 12) + localIdx;
+                if (globalIdx >= 0 && globalIdx < state.Items.Count)
+                {
+                    var selected = state.Items[globalIdx];
+                    CloseEmoteHud(player.Slot, player);
+                    PlayEmoteForPlayer(player, selected);
+                }
+            }
+        }
+    }
+
+    private void CloseEmoteHud(int slot, CCSPlayerController? player = null)
+    {
+        if (_activeMenus.TryGetValue(slot, out var state))
+        {
+            _activeMenus.Remove(slot);
+            if (state.Layout != null && state.Layout.IsValid)
+            {
+                if (player != null && player.IsValid)
+                {
+                    state.Layout.SetInputCaptureEnabled(player, false);
+                }
+                state.Layout.Remove();
+            }
+        }
+    }
+
+    private void OpenFallbackMenu(CCSPlayerController player, string title, List<EmoteItemConfig> items)
     {
         if (_menuApi == null)
         {
@@ -363,10 +523,8 @@ public class PmmEmotesPlugin : BasePlugin
         {
             string displayTitle = RussianTitles.TryGetValue(item.Name, out var ru) ? ru : item.Name;
             string prefix = item.IsEmote ? "★" : "♫";
-            string optionText = $"{prefix} {displayTitle}";
-
             var capturedItem = item;
-            menu.AddMenuOption(optionText, (ply, opt) =>
+            menu.AddMenuOption($"{prefix} {displayTitle}", (ply, opt) =>
             {
                 PlayEmoteForPlayer(ply, capturedItem);
             });
