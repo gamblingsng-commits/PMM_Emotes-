@@ -15,7 +15,7 @@ namespace PMM_Emotes;
 public class PmmEmotesPlugin : BasePlugin
 {
     public override string ModuleName => "PMM_Emotes";
-    public override string ModuleVersion => "31.0.0";
+    public override string ModuleVersion => "32.0.0";
     public override string ModuleAuthor => "NXProject";
 
     private const string ConnStr = "Server=mysql.4ebecce1efc.hosting.myjino.ru;Port=3306;Database=j35872801_cs2mg;Uid=j35872801_cs2mg;Pwd=201922lol;";
@@ -140,10 +140,7 @@ public class PmmEmotesPlugin : BasePlugin
     public void OnEmotesCommand(CCSPlayerController? player, CommandInfo info)
     {
         if (player == null || !player.IsValid) return;
-        AddTimer(0.25f, () =>
-        {
-            if (player.IsValid) OpenListMenu(player, "МЕНЮ АНИМАЦИЙ", _ => true);
-        });
+        OpenListMenu(player, "МЕНЮ АНИМАЦИЙ", _ => true);
     }
 
     [ConsoleCommand("css_dances", "Открыть меню танцев")]
@@ -152,10 +149,7 @@ public class PmmEmotesPlugin : BasePlugin
     public void OnDancesCommand(CCSPlayerController? player, CommandInfo info)
     {
         if (player == null || !player.IsValid) return;
-        AddTimer(0.25f, () =>
-        {
-            if (player.IsValid) OpenListMenu(player, "МЕНЮ ТАНЦЕВ", e => !e.IsEmote);
-        });
+        OpenListMenu(player, "МЕНЮ ТАНЦЕВ", e => !e.IsEmote);
     }
 
     private HashSet<string> FetchPlayerDbPerms(ulong steamId64)
