@@ -43,7 +43,7 @@ public class FortniteRootConfig
 public class PmmEmotesPlugin : BasePlugin
 {
     public override string ModuleName => "PMM_Emotes";
-    public override string ModuleVersion => "33.1.0";
+    public override string ModuleVersion => "33.2.0";
     public override string ModuleAuthor => "NXProject";
 
     private const string ConnStr = "Server=mysql.4ebecce1efc.hosting.myjino.ru;Port=3306;Database=j35872801_cs2mg;Uid=j35872801_cs2mg;Pwd=201922lol;";
@@ -181,6 +181,7 @@ public class PmmEmotesPlugin : BasePlugin
             if (root?.EmoteDances != null)
             {
                 _emotes = root.EmoteDances;
+                Console.WriteLine($"[PMM_Emotes] Loaded {_emotes.Count} emotes from config.");
             }
         }
         catch (Exception ex)
@@ -239,26 +240,35 @@ public class PmmEmotesPlugin : BasePlugin
             AdminManager.AddPlayerPermissions(player, dbPerms.ToArray());
         }
 
+        Console.WriteLine($"[PMM_Emotes] Player {player.PlayerName} ({player.SteamID}) -> Emotes in cfg: {_emotes.Count}, DB perms ({dbPerms.Count}): {string.Join(";", dbPerms)}");
+
         var result = new List<EmoteItemConfig>();
         foreach (var item in _emotes)
         {
             if (!filter(item)) continue;
 
             string perm = item.Permission?.Trim() ?? string.Empty;
+            string itemName = item.Name?.Trim() ?? string.Empty;
+
             if (string.IsNullOrEmpty(perm))
             {
                 result.Add(item);
                 continue;
             }
 
-            string normalizedPerm = perm.StartsWith("@emote/", StringComparison.OrdinalIgnoreCase)
-                ? perm
-                : $"@emote/{perm}";
+            string cleanPerm = perm.StartsWith("@emote/", StringComparison.OrdinalIgnoreCase)
+                ? perm.Substring(7)
+                : perm;
+            string fullPerm = $"@emote/{cleanPerm}";
+            string namePerm = $"@emote/{itemName}";
 
             if (dbPerms.Contains(perm) ||
-                dbPerms.Contains(normalizedPerm) ||
+                dbPerms.Contains(cleanPerm) ||
+                dbPerms.Contains(fullPerm) ||
+                (!string.IsNullOrEmpty(itemName) && (dbPerms.Contains(itemName) || dbPerms.Contains(namePerm))) ||
                 AdminManager.PlayerHasPermissions(player, perm) ||
-                AdminManager.PlayerHasPermissions(player, normalizedPerm))
+                AdminManager.PlayerHasPermissions(player, fullPerm) ||
+                (!string.IsNullOrEmpty(itemName) && AdminManager.PlayerHasPermissions(player, namePerm)))
             {
                 result.Add(item);
             }
@@ -287,11 +297,10 @@ public class PmmEmotesPlugin : BasePlugin
             conn.Open();
 
             const string sql = @"
-                SELECT s.flags, s.expires
+                SELECT s.flags, s.expires, s.server_id
                 FROM as_admins_servers s
                 INNER JOIN as_admins a ON a.id = s.admin_id
-                WHERE TRIM(a.steamid) IN (@sid64, @steam1, @steam0, @steam3, @accid)
-                  AND s.server_id = @srvid";
+                WHERE TRIM(a.steamid) IN (@sid64, @steam1, @steam0, @steam3, @accid)";
 
             using var cmd = new MySqlCommand(sql, conn);
             cmd.Parameters.AddWithValue("@sid64", sid64Str);
@@ -299,12 +308,14 @@ public class PmmEmotesPlugin : BasePlugin
             cmd.Parameters.AddWithValue("@steam0", steam0);
             cmd.Parameters.AddWithValue("@steam3", steam3);
             cmd.Parameters.AddWithValue("@accid", accId);
-            cmd.Parameters.AddWithValue("@srvid", ServerId);
 
             long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             using var reader = cmd.ExecuteReader();
             while (reader.Read())
             {
+                int srvId = reader.IsDBNull(2) ? 0 : reader.GetInt32(2);
+                if (srvId != 0 && srvId != ServerId) continue;
+
                 long expires = reader.IsDBNull(1) ? 0 : reader.GetInt64(1);
                 if (expires != 0 && expires <= now) continue;
 
