@@ -44,7 +44,7 @@ public class FortniteRootConfig
 public class PmmEmotesPlugin : BasePlugin
 {
     public override string ModuleName => "PMM_Emotes";
-    public override string ModuleVersion => "34.2.0";
+    public override string ModuleVersion => "34.3.0";
     public override string ModuleAuthor => "NXProject";
 
     private const string ConnStr = "Server=mysql.4ebecce1efc.hosting.myjino.ru;Port=3306;Database=j35872801_cs2mg;Uid=j35872801_cs2mg;Pwd=201922lol;";
@@ -175,11 +175,7 @@ public class PmmEmotesPlugin : BasePlugin
         try
         {
             var listenerType = typeof(Listeners).GetNestedType("OnCustomHudClicked", BindingFlags.Public);
-            if (listenerType == null)
-            {
-                Console.WriteLine("[PMM_Emotes] OnCustomHudClicked nested type not found.");
-                return;
-            }
+            if (listenerType == null) return;
 
             var invokeMethod = listenerType.GetMethod("Invoke");
             if (invokeMethod == null) return;
@@ -247,8 +243,6 @@ public class PmmEmotesPlugin : BasePlugin
                 _miSetHasClass ??= allMethods.FirstOrDefault(m => m.Name == "SetHasClassForPlayer");
                 _miSetDialogVar ??= allMethods.FirstOrDefault(m => m.Name == "SetDialogVariableStringForPlayer");
             }
-
-            Console.WriteLine($"[PMM_Emotes] HUD Reflection: ext={_extType?.FullName ?? "null"}, class={_miSetHasClass != null}, var={_miSetDialogVar != null}, cap={_miSetInputCapture != null}");
         }
         catch (Exception ex)
         {
@@ -493,7 +487,6 @@ public class PmmEmotesPlugin : BasePlugin
             var layout = Utilities.CreateEntityByName<CCSCustomHudLayout>("custom_hud_layout");
             if (layout == null || !layout.IsValid)
             {
-                Console.WriteLine("[PMM_Emotes] custom_hud_layout entity could not be created.");
                 OpenFallbackMenu(player, title, items);
                 return;
             }
@@ -521,7 +514,7 @@ public class PmmEmotesPlugin : BasePlugin
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"[PMM_Emotes] CustomHud error: {ex}");
+            Console.WriteLine($"[PMM_Emotes] CustomHud error: {ex.Message}");
             OpenFallbackMenu(player, title, items);
         }
     }
@@ -669,13 +662,6 @@ public class PmmEmotesPlugin : BasePlugin
         string? trigger = item.Trigger?.FirstOrDefault(t => !string.IsNullOrWhiteSpace(t));
         if (string.IsNullOrWhiteSpace(trigger)) return;
 
-        if (item.IsEmote)
-        {
-            player.ExecuteClientCommandFromServer($"css_emote_old {trigger}");
-        }
-        else
-        {
-            player.ExecuteClientCommandFromServer($"css_dance_old {trigger}");
-        }
+        player.ExecuteClientCommandFromServer($"css_dance_old {trigger}");
     }
 }
