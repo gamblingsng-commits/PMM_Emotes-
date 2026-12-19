@@ -44,7 +44,7 @@ public class FortniteRootConfig
 public class PmmEmotesPlugin : BasePlugin
 {
     public override string ModuleName => "PMM_Emotes";
-    public override string ModuleVersion => "34.3.0";
+    public override string ModuleVersion => "34.4.0";
     public override string ModuleAuthor => "NXProject";
 
     private const string ConnStr = "Server=mysql.4ebecce1efc.hosting.myjino.ru;Port=3306;Database=j35872801_cs2mg;Uid=j35872801_cs2mg;Pwd=201922lol;";
@@ -56,7 +56,6 @@ public class PmmEmotesPlugin : BasePlugin
     private List<EmoteItemConfig> _emotes = new();
     private readonly Dictionary<int, EmoteMenuState> _activeMenus = new();
 
-    private static Type? _extType;
     private static MethodInfo? _miSetInputCapture;
     private static MethodInfo? _miSetHasClass;
     private static MethodInfo? _miSetDialogVar;
@@ -223,26 +222,24 @@ public class PmmEmotesPlugin : BasePlugin
         try
         {
             var cssAsm = typeof(CCSCustomHudLayout).Assembly;
-            _extType = cssAsm.GetType("CounterStrikeSharp.API.Core.CCSCustomHudLayoutExtensions");
-            if (_extType == null)
-            {
-                _extType = cssAsm.GetTypes().FirstOrDefault(t => t.Name.Contains("CustomHudLayout", StringComparison.OrdinalIgnoreCase) && t != typeof(CCSCustomHudLayout));
-            }
+            var extType = cssAsm.GetType("CounterStrikeSharp.API.Core.CCSCustomHudLayoutExtensions");
 
-            if (_extType != null)
+            if (extType != null)
             {
-                _miSetInputCapture = _extType.GetMethod("SetInputCaptureEnabled", BindingFlags.Public | BindingFlags.Static);
-                _miSetHasClass = _extType.GetMethod("SetHasClassForPlayer", BindingFlags.Public | BindingFlags.Static);
-                _miSetDialogVar = _extType.GetMethod("SetDialogVariableStringForPlayer", BindingFlags.Public | BindingFlags.Static);
+                _miSetInputCapture = extType.GetMethod("SetInputCaptureEnabled", BindingFlags.Public | BindingFlags.Static);
+                _miSetHasClass = extType.GetMethod("SetHasClassForPlayer", BindingFlags.Public | BindingFlags.Static);
+                _miSetDialogVar = extType.GetMethod("SetDialogVariableStringForPlayer", BindingFlags.Public | BindingFlags.Static);
             }
 
             if (_miSetHasClass == null || _miSetDialogVar == null)
             {
-                var allMethods = cssAsm.GetTypes().SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static)).ToList();
-                _miSetInputCapture ??= allMethods.FirstOrDefault(m => m.Name == "SetInputCaptureEnabled");
-                _miSetHasClass ??= allMethods.FirstOrDefault(m => m.Name == "SetHasClassForPlayer");
-                _miSetDialogVar ??= allMethods.FirstOrDefault(m => m.Name == "SetDialogVariableStringForPlayer");
+                var hudType = typeof(CCSCustomHudLayout);
+                _miSetInputCapture ??= hudType.GetMethod("SetInputCaptureEnabled", BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static);
+                _miSetHasClass ??= hudType.GetMethod("SetHasClassForPlayer", BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static);
+                _miSetDialogVar ??= hudType.GetMethod("SetDialogVariableStringForPlayer", BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static);
             }
+
+            Console.WriteLine($"[PMM_Emotes] HUD Reflection: ext={extType?.FullName ?? "null"}, class={_miSetHasClass != null}, var={_miSetDialogVar != null}, cap={_miSetInputCapture != null}");
         }
         catch (Exception ex)
         {
