@@ -15,7 +15,7 @@ namespace PMM_Emotes;
 public class PmmEmotesPlugin : BasePlugin
 {
     public override string ModuleName => "PMM_Emotes";
-    public override string ModuleVersion => "27.0.0";
+    public override string ModuleVersion => "28.0.0";
     public override string ModuleAuthor => "NXProject";
 
     private const string ConnStr = "Server=mysql.4ebecce1efc.hosting.myjino.ru;Port=3306;Database=j35872801_cs2mg;Uid=j35872801_cs2mg;Pwd=201922lol;";
@@ -140,10 +140,7 @@ public class PmmEmotesPlugin : BasePlugin
     public void OnEmotesCommand(CCSPlayerController? player, CommandInfo info)
     {
         if (player == null || !player.IsValid) return;
-        AddTimer(0.25f, () =>
-        {
-            if (player.IsValid) OpenMainMenu(player);
-        });
+        OpenListMenu(player, "МЕНЮ АНИМАЦИЙ", _ => true);
     }
 
     [ConsoleCommand("css_dances", "Открыть меню танцев")]
@@ -152,10 +149,7 @@ public class PmmEmotesPlugin : BasePlugin
     public void OnDancesCommand(CCSPlayerController? player, CommandInfo info)
     {
         if (player == null || !player.IsValid) return;
-        AddTimer(0.25f, () =>
-        {
-            if (player.IsValid) OpenCategoryMenu(player, "Танцы", e => !e.IsEmote);
-        });
+        OpenListMenu(player, "МЕНЮ ТАНЦЕВ", e => !e.IsEmote);
     }
 
     private HashSet<string> FetchPlayerDbPerms(ulong steamId64)
@@ -195,42 +189,23 @@ public class PmmEmotesPlugin : BasePlugin
         return perms;
     }
 
-    private void OpenMainMenu(CCSPlayerController player)
+    private void OpenListMenu(CCSPlayerController player, string title, Func<EmoteItemConfig, bool> filter)
     {
         if (_emotes.Count == 0) LoadEmotesConfig();
 
-        var available = GetAvailableEmotes(player);
-        if (available.Count == 0)
+        var list = GetAvailableEmotes(player).Where(filter).ToList();
+        if (list.Count == 0)
         {
             player.PrintToChat(" \x04[NXProject]\x01 У вас пока нет купленных эмоций. Приобрести их можно на сайте \x06nxproject.ru/skins/");
             return;
         }
 
-        int dancesCount = available.Count(e => !e.IsEmote);
-        int emotesCount = available.Count(e => e.IsEmote);
-
-        var menu = new ChatMenu("МЕНЮ АНИМАЦИЙ");
-        menu.AddMenuOption($"Танцы ({dancesCount})", (p, _) => AddTimer(0.35f, () => { if (p.IsValid) OpenCategoryMenu(p, "Танцы", e => !e.IsEmote); }));
-        menu.AddMenuOption($"Эмоции ({emotesCount})", (p, _) => AddTimer(0.35f, () => { if (p.IsValid) OpenCategoryMenu(p, "Эмоции", e => e.IsEmote); }));
-        menu.AddMenuOption($"Все доступные ({available.Count})", (p, _) => AddTimer(0.35f, () => { if (p.IsValid) OpenCategoryMenu(p, "Все анимации", _ => true); }));
-        CounterStrikeSharp.API.Modules.Menu.MenuManager.OpenChatMenu(player, menu);
-    }
-
-    private void OpenCategoryMenu(CCSPlayerController player, string title, Func<EmoteItemConfig, bool> filter)
-    {
-        var list = GetAvailableEmotes(player).Where(filter).ToList();
-        if (list.Count == 0)
-        {
-            player.PrintToChat($" \x04[NXProject]\x01 В категории «{title}» пока нет купленных позиций.");
-            return;
-        }
-
         var menu = new ChatMenu(title);
-        menu.AddMenuOption("« Назад", (p, _) => AddTimer(0.35f, () => { if (p.IsValid) OpenMainMenu(p); }));
         foreach (var item in list)
         {
             string ruName = RussianTitles.TryGetValue(item.Name, out var mapped) ? mapped : item.Name;
-            menu.AddMenuOption(ruName, (p, _) => PlayEmoteForPlayer(p, item));
+            string tag = item.IsEmote ? "[Эмоция]" : "[Танец]";
+            menu.AddMenuOption($"{tag} {ruName}", (p, _) => PlayEmoteForPlayer(p, item));
         }
         CounterStrikeSharp.API.Modules.Menu.MenuManager.OpenChatMenu(player, menu);
     }
@@ -239,18 +214,8 @@ public class PmmEmotesPlugin : BasePlugin
     {
         if (player == null || !player.IsValid) return;
 
-        int slot = player.Slot;
-        string emoteName = item.Name;
-        bool isEmote = item.IsEmote;
-
-        AddTimer(0.35f, () =>
-        {
-            var p = Utilities.GetPlayerFromSlot(slot);
-            if (p == null || !p.IsValid) return;
-
-            string cmd = isEmote ? $"css_emote_old {emoteName}" : $"css_dance_old {emoteName}";
-            p.ExecuteClientCommandFromServer(cmd);
-        });
+        string cmd = item.IsEmote ? $"css_emote_old {item.Name}" : $"css_dance_old {item.Name}";
+        player.ExecuteClientCommandFromServer(cmd);
     }
 
     private List<EmoteItemConfig> GetAvailableEmotes(CCSPlayerController player)
