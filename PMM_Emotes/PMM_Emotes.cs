@@ -4,9 +4,10 @@ using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Core.Attributes;
 using CounterStrikeSharp.API.Core.Attributes.Registration;
+using CounterStrikeSharp.API.Core.Capabilities;
 using CounterStrikeSharp.API.Modules.Admin;
 using CounterStrikeSharp.API.Modules.Commands;
-using CounterStrikeSharp.API.Modules.Menu;
+using MenuManager;
 using MySqlConnector;
 
 namespace PMM_Emotes;
@@ -15,12 +16,14 @@ namespace PMM_Emotes;
 public class PmmEmotesPlugin : BasePlugin
 {
     public override string ModuleName => "PMM_Emotes";
-    public override string ModuleVersion => "28.0.0";
+    public override string ModuleVersion => "30.0.0";
     public override string ModuleAuthor => "NXProject";
 
     private const string ConnStr = "Server=mysql.4ebecce1efc.hosting.myjino.ru;Port=3306;Database=j35872801_cs2mg;Uid=j35872801_cs2mg;Pwd=201922lol;";
     private const int ServerId = 1;
 
+    private IMenuApi? _menuApi;
+    private readonly PluginCapability<IMenuApi> _menuCapability = new("menu:nfcore");
     private List<EmoteItemConfig> _emotes = new();
 
     private static readonly Dictionary<string, string> RussianTitles = new(StringComparer.OrdinalIgnoreCase)
@@ -108,6 +111,7 @@ public class PmmEmotesPlugin : BasePlugin
     };
     public override void OnAllPluginsLoaded(bool hotReload)
     {
+        _menuApi = _menuCapability.Get();
         LoadEmotesConfig();
     }
 
@@ -140,7 +144,10 @@ public class PmmEmotesPlugin : BasePlugin
     public void OnEmotesCommand(CCSPlayerController? player, CommandInfo info)
     {
         if (player == null || !player.IsValid) return;
-        OpenListMenu(player, "МЕНЮ АНИМАЦИЙ", _ => true);
+        AddTimer(0.25f, () =>
+        {
+            if (player.IsValid) OpenListMenu(player, "МЕНЮ АНИМАЦИЙ", _ => true);
+        });
     }
 
     [ConsoleCommand("css_dances", "Открыть меню танцев")]
@@ -149,7 +156,10 @@ public class PmmEmotesPlugin : BasePlugin
     public void OnDancesCommand(CCSPlayerController? player, CommandInfo info)
     {
         if (player == null || !player.IsValid) return;
-        OpenListMenu(player, "МЕНЮ ТАНЦЕВ", e => !e.IsEmote);
+        AddTimer(0.25f, () =>
+        {
+            if (player.IsValid) OpenListMenu(player, "МЕНЮ ТАНЦЕВ", e => !e.IsEmote);
+        });
     }
 
     private HashSet<string> FetchPlayerDbPerms(ulong steamId64)
@@ -191,6 +201,8 @@ public class PmmEmotesPlugin : BasePlugin
 
     private void OpenListMenu(CCSPlayerController player, string title, Func<EmoteItemConfig, bool> filter)
     {
+        if (_menuApi == null) _menuApi = _menuCapability.Get();
+        if (_menuApi == null) return;
         if (_emotes.Count == 0) LoadEmotesConfig();
 
         var list = GetAvailableEmotes(player).Where(filter).ToList();
@@ -200,21 +212,22 @@ public class PmmEmotesPlugin : BasePlugin
             return;
         }
 
-        var menu = new ChatMenu(title);
+        var menu = _menuApi.GetMenu(title);
         foreach (var item in list)
         {
             string ruName = RussianTitles.TryGetValue(item.Name, out var mapped) ? mapped : item.Name;
             string tag = item.IsEmote ? "[Эмоция]" : "[Танец]";
             menu.AddMenuOption($"{tag} {ruName}", (p, _) => PlayEmoteForPlayer(p, item));
         }
-        CounterStrikeSharp.API.Modules.Menu.MenuManager.OpenChatMenu(player, menu);
+        menu.Open(player);
     }
 
     private void PlayEmoteForPlayer(CCSPlayerController player, EmoteItemConfig item)
     {
         if (player == null || !player.IsValid) return;
 
-        string cmd = item.IsEmote ? $"css_emote_old {item.Name}" : $"css_dance_old {item.Name}";
+        string trigger = item.Trigger.FirstOrDefault() ?? item.Name.ToLowerInvariant();
+        string cmd = item.IsEmote ? $"css_emote_old {trigger}" : $"css_dance_old {trigger}";
         player.ExecuteClientCommandFromServer(cmd);
     }
 
