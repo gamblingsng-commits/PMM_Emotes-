@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using CounterStrikeSharp.API;
@@ -43,7 +44,7 @@ public class FortniteRootConfig
 public class PmmEmotesPlugin : BasePlugin
 {
     public override string ModuleName => "PMM_Emotes";
-    public override string ModuleVersion => "34.0.0";
+    public override string ModuleVersion => "34.1.0";
     public override string ModuleAuthor => "NXProject";
 
     private const string ConnStr = "Server=mysql.4ebecce1efc.hosting.myjino.ru;Port=3306;Database=j35872801_cs2mg;Uid=j35872801_cs2mg;Pwd=201922lol;";
@@ -54,6 +55,12 @@ public class PmmEmotesPlugin : BasePlugin
     private readonly PluginCapability<IMenuApi> _menuCapability = new("menu:nfcore");
     private List<EmoteItemConfig> _emotes = new();
     private readonly Dictionary<int, EmoteMenuState> _activeMenus = new();
+
+    private static Type? _extType;
+    private static MethodInfo? _miSetInputCapture;
+    private static MethodInfo? _miSetHasClass;
+    private static MethodInfo? _miSetDialogVar;
+    private static bool _reflectionInitialized;
 
     private sealed class EmoteMenuState
     {
@@ -153,7 +160,7 @@ public class PmmEmotesPlugin : BasePlugin
     public override void Load(bool hotReload)
     {
         LoadEmotesConfig();
-        RegisterListener<Listeners.OnCustomHudClicked>(OnCustomHudClicked);
+        RegisterHudClickListener();
         RegisterListener<Listeners.OnClientDisconnect>(slot => CloseEmoteHud(slot));
         RegisterListener<Listeners.OnMapStart>(_ => _activeMenus.Clear());
     }
@@ -161,6 +168,97 @@ public class PmmEmotesPlugin : BasePlugin
     public override void OnAllPluginsLoaded(bool hotReload)
     {
         _menuApi = _menuCapability.Get();
+    }
+
+    private void RegisterHudClickListener()
+    {
+        try
+        {
+            var listenerType = typeof(Listeners).GetNestedType("OnCustomHudClicked", BindingFlags.Public);
+            if (listenerType == null) return;
+
+            var invokeMethod = listenerType.GetMethod("Invoke");
+            if (invokeMethod == null) return;
+
+            var parameters = invokeMethod.GetParameters();
+            MethodInfo? handler = null;
+
+            if (parameters.Length == 2)
+            {
+                handler = typeof(PmmEmotesPlugin).GetMethod(nameof(HandleHudClick2), BindingFlags.NonPublic | BindingFlags.Instance);
+            }
+            else if (parameters.Length == 3)
+            {
+                handler = typeof(PmmEmotesPlugin).GetMethod(nameof(HandleHudClick3), BindingFlags.NonPublic | BindingFlags.Instance);
+            }
+
+            if (handler != null)
+            {
+                var del = Delegate.CreateDelegate(listenerType, this, handler);
+                var regMethod = typeof(BasePlugin).GetMethods(BindingFlags.Public | BindingFlags.Instance)
+                    .FirstOrDefault(m => m.Name == nameof(RegisterListener) && m.IsGenericMethodDefinition);
+                if (regMethod != null)
+                {
+                    regMethod.MakeGenericMethod(listenerType).Invoke(this, new object[] { del });
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[PMM_Emotes] Listener bind warning: {ex.Message}");
+        }
+    }
+
+    private void HandleHudClick2(CCSPlayerController player, string buttonId)
+    {
+        ProcessHudClick(player, buttonId);
+    }
+
+    private void HandleHudClick3(CCSPlayerController player, CCSCustomHudLayout layout, string buttonId)
+    {
+        if (_activeMenus.TryGetValue(player.Slot, out var st) && st.Layout != null && st.Layout.Handle != layout.Handle)
+            return;
+        ProcessHudClick(player, buttonId);
+    }
+
+    private static bool EnsureHudReflection()
+    {
+        if (_reflectionInitialized)
+            return _miSetHasClass != null && _miSetDialogVar != null;
+
+        _reflectionInitialized = true;
+        try
+        {
+            var cssAsm = typeof(CCSCustomHudLayout).Assembly;
+            _extType = cssAsm.GetType("CounterStrikeSharp.API.Core.CCSCustomHudLayoutExtensions");
+            if (_extType != null)
+            {
+                _miSetInputCapture = _extType.GetMethod("SetInputCaptureEnabled", BindingFlags.Public | BindingFlags.Static);
+                _miSetHasClass = _extType.GetMethod("SetHasClassForPlayer", BindingFlags.Public | BindingFlags.Static);
+                _miSetDialogVar = _extType.GetMethod("SetDialogVariableStringForPlayer", BindingFlags.Public | BindingFlags.Static);
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[PMM_Emotes] Hud reflection error: {ex.Message}");
+        }
+
+        return _miSetHasClass != null && _miSetDialogVar != null;
+    }
+
+    private static void SetCapture(CCSCustomHudLayout layout, CCSPlayerController player, bool enabled)
+    {
+        _miSetInputCapture?.Invoke(null, new object[] { layout, player, enabled });
+    }
+
+    private static void SetClass(CCSCustomHudLayout layout, CCSPlayerController player, string panel, string cls, bool state)
+    {
+        _miSetHasClass?.Invoke(null, new object[] { layout, player, panel, cls, state });
+    }
+
+    private static void SetVar(CCSCustomHudLayout layout, CCSPlayerController player, string name, string val)
+    {
+        _miSetDialogVar?.Invoke(null, new object[] { layout, player, name, val });
     }
 
     private void LoadEmotesConfig()
@@ -360,6 +458,12 @@ public class PmmEmotesPlugin : BasePlugin
     {
         try
         {
+            if (!EnsureHudReflection())
+            {
+                OpenFallbackMenu(player, title, items);
+                return;
+            }
+
             CloseEmoteHud(player.Slot);
 
             var layout = Utilities.CreateEntityByName<CCSCustomHudLayout>("custom_hud_layout");
@@ -387,7 +491,7 @@ public class PmmEmotesPlugin : BasePlugin
             {
                 if (player == null || !player.IsValid) return;
                 if (!_activeMenus.TryGetValue(player.Slot, out var st) || st.Layout == null || !st.Layout.IsValid) return;
-                st.Layout.SetInputCaptureEnabled(player, true);
+                SetCapture(st.Layout, player, true);
             }, TimerFlags.STOP_ON_MAPCHANGE);
         }
         catch (Exception ex)
@@ -406,24 +510,24 @@ public class PmmEmotesPlugin : BasePlugin
         int totalPages = Math.Max(1, (int)Math.Ceiling(state.Items.Count / (double)perPage));
         state.Page = Math.Clamp(state.Page, 0, totalPages - 1);
 
-        layout.SetHasClassForPlayer(player, "vip-root", "grp-platinum", true);
-        layout.SetHasClassForPlayer(player, "vip-root", "menu-glow", true);
-        layout.SetHasClassForPlayer(player, "vip-root", "pos-center", true);
-        layout.SetHasClassForPlayer(player, "vip-root", "view-main", true);
-        layout.SetHasClassForPlayer(player, "vip-root", "view-list", false);
-        layout.SetHasClassForPlayer(player, "vip-root", "view-pick", false);
-        layout.SetHasClassForPlayer(player, "vip-root", "has-pages", totalPages > 1);
-        layout.SetHasClassForPlayer(player, "vip-root", "has-gear", false);
-        layout.SetHasClassForPlayer(player, "vip-root", "has-back", false);
+        SetClass(layout, player, "vip-root", "grp-platinum", true);
+        SetClass(layout, player, "vip-root", "menu-glow", true);
+        SetClass(layout, player, "vip-root", "pos-center", true);
+        SetClass(layout, player, "vip-root", "view-main", true);
+        SetClass(layout, player, "vip-root", "view-list", false);
+        SetClass(layout, player, "vip-root", "view-pick", false);
+        SetClass(layout, player, "vip-root", "has-pages", totalPages > 1);
+        SetClass(layout, player, "vip-root", "has-gear", false);
+        SetClass(layout, player, "vip-root", "has-back", false);
 
-        layout.SetDialogVariableStringForPlayer(player, "vip_brand", "NX");
-        layout.SetDialogVariableStringForPlayer(player, "vip_nick", player.PlayerName);
-        layout.SetDialogVariableStringForPlayer(player, "vip_group", state.Title);
-        layout.SetDialogVariableStringForPlayer(player, "vip_exp_pre", "");
-        layout.SetDialogVariableStringForPlayer(player, "vip_exp_date", "nxproject.ru");
-        layout.SetDialogVariableStringForPlayer(player, "vip_exp_left", "");
-        layout.SetDialogVariableStringForPlayer(player, "vip_use", "▶ ИСП.");
-        layout.SetDialogVariableStringForPlayer(player, "vip_page", $"{state.Page + 1} / {totalPages}");
+        SetVar(layout, player, "vip_brand", "NX");
+        SetVar(layout, player, "vip_nick", player.PlayerName);
+        SetVar(layout, player, "vip_group", state.Title);
+        SetVar(layout, player, "vip_exp_pre", "");
+        SetVar(layout, player, "vip_exp_date", "nxproject.ru");
+        SetVar(layout, player, "vip_exp_left", "");
+        SetVar(layout, player, "vip_use", "▶ ИСП.");
+        SetVar(layout, player, "vip_page", $"{state.Page + 1} / {totalPages}");
 
         int start = state.Page * perPage;
         for (int i = 0; i < perPage; i++)
@@ -436,23 +540,23 @@ public class PmmEmotesPlugin : BasePlugin
                 string displayTitle = RussianTitles.TryGetValue(item.Name, out var ru) ? ru : item.Name;
                 string subDesc = item.IsEmote ? "Эмоция" : "Танец";
 
-                layout.SetHasClassForPlayer(player, tileId, "vip-hidden", false);
-                layout.SetHasClassForPlayer(player, tileId, "k-action", true);
-                layout.SetHasClassForPlayer(player, tileId, "k-toggle", false);
-                layout.SetHasClassForPlayer(player, tileId, "k-select", false);
-                layout.SetHasClassForPlayer(player, tileId, "on", true);
+                SetClass(layout, player, tileId, "vip-hidden", false);
+                SetClass(layout, player, tileId, "k-action", true);
+                SetClass(layout, player, tileId, "k-toggle", false);
+                SetClass(layout, player, tileId, "k-select", false);
+                SetClass(layout, player, tileId, "on", true);
 
-                layout.SetDialogVariableStringForPlayer(player, $"vtn{i}", displayTitle);
-                layout.SetDialogVariableStringForPlayer(player, $"vts{i}", subDesc);
+                SetVar(layout, player, $"vtn{i}", displayTitle);
+                SetVar(layout, player, $"vts{i}", subDesc);
             }
             else
             {
-                layout.SetHasClassForPlayer(player, tileId, "vip-hidden", true);
+                SetClass(layout, player, tileId, "vip-hidden", true);
             }
         }
     }
 
-    private void OnCustomHudClicked(CCSPlayerController player, string buttonId)
+    private void ProcessHudClick(CCSPlayerController player, string buttonId)
     {
         if (player == null || !player.IsValid) return;
         if (!_activeMenus.TryGetValue(player.Slot, out var state)) return;
@@ -501,7 +605,7 @@ public class PmmEmotesPlugin : BasePlugin
             {
                 if (player != null && player.IsValid)
                 {
-                    state.Layout.SetInputCaptureEnabled(player, false);
+                    SetCapture(state.Layout, player, false);
                 }
                 state.Layout.Remove();
             }
