@@ -27,7 +27,7 @@ public class EmoteItemConfig
     public bool IsEmote { get; set; }
 
     [JsonPropertyName("Permission")]
-    public string Permission { get; set; } = string.Empty;
+    public List<string> Permission { get; set; } = new();
 
     [JsonPropertyName("Trigger")]
     public List<string> Trigger { get; set; } = new();
@@ -43,7 +43,7 @@ public class FortniteRootConfig
 public class PmmEmotesPlugin : BasePlugin
 {
     public override string ModuleName => "PMM_Emotes";
-    public override string ModuleVersion => "33.2.0";
+    public override string ModuleVersion => "33.3.0";
     public override string ModuleAuthor => "NXProject";
 
     private const string ConnStr = "Server=mysql.4ebecce1efc.hosting.myjino.ru;Port=3306;Database=j35872801_cs2mg;Uid=j35872801_cs2mg;Pwd=201922lol;";
@@ -117,9 +117,9 @@ public class PmmEmotesPlugin : BasePlugin
         ["Emote_PopLock"] = "Поп-лок",
         ["Emote_PopRock"] = "Поп-рок",
         ["Emote_RobotDance"] = "Танец робота",
-        ["Emote_RockPaperScissors_Rock"] = "КНБ: Камень",
-        ["Emote_RockPaperScissors_Paper"] = "КНБ: Бумага",
-        ["Emote_RockPaperScissors_Scissor"] = "КНБ: Ножницы",
+        ["Emote_RockPaperScissor_Rock"] = "КНБ: Камень",
+        ["Emote_RockPaperScissor_Paper"] = "КНБ: Бумага",
+        ["Emote_RockPaperScissor_Scissor"] = "КНБ: Ножницы",
         ["Emote_Salt"] = "Посолить",
         ["Emote_Salute"] = "Воинское приветствие",
         ["Emote_SmoothDrive"] = "Плавный драйв",
@@ -200,6 +200,8 @@ public class PmmEmotesPlugin : BasePlugin
         AddTimer(0.25f, () =>
         {
             if (player == null || !player.IsValid) return;
+            if (_emotes.Count == 0) LoadEmotesConfig();
+
             var available = GetAvailableEmotes(player, _ => true);
             if (available.Count == 0)
             {
@@ -221,6 +223,8 @@ public class PmmEmotesPlugin : BasePlugin
         AddTimer(0.25f, () =>
         {
             if (player == null || !player.IsValid) return;
+            if (_emotes.Count == 0) LoadEmotesConfig();
+
             var available = GetAvailableEmotes(player, e => !e.IsEmote);
             if (available.Count == 0)
             {
@@ -240,35 +244,40 @@ public class PmmEmotesPlugin : BasePlugin
             AdminManager.AddPlayerPermissions(player, dbPerms.ToArray());
         }
 
-        Console.WriteLine($"[PMM_Emotes] Player {player.PlayerName} ({player.SteamID}) -> Emotes in cfg: {_emotes.Count}, DB perms ({dbPerms.Count}): {string.Join(";", dbPerms)}");
-
         var result = new List<EmoteItemConfig>();
         foreach (var item in _emotes)
         {
             if (!filter(item)) continue;
 
-            string perm = item.Permission?.Trim() ?? string.Empty;
-            string itemName = item.Name?.Trim() ?? string.Empty;
+            var validPerms = item.Permission?
+                .Where(p => !string.IsNullOrWhiteSpace(p))
+                .Select(p => p.Trim())
+                .ToList() ?? new List<string>();
 
-            if (string.IsNullOrEmpty(perm))
+            if (validPerms.Count == 0)
             {
                 result.Add(item);
                 continue;
             }
 
-            string cleanPerm = perm.StartsWith("@emote/", StringComparison.OrdinalIgnoreCase)
-                ? perm.Substring(7)
-                : perm;
-            string fullPerm = $"@emote/{cleanPerm}";
-            string namePerm = $"@emote/{itemName}";
+            bool hasAccess = false;
+            foreach (var p in validPerms)
+            {
+                string cleanPerm = p.StartsWith("@emote/", StringComparison.OrdinalIgnoreCase) ? p.Substring(7) : p;
+                string fullPerm = $"@emote/{cleanPerm}";
 
-            if (dbPerms.Contains(perm) ||
-                dbPerms.Contains(cleanPerm) ||
-                dbPerms.Contains(fullPerm) ||
-                (!string.IsNullOrEmpty(itemName) && (dbPerms.Contains(itemName) || dbPerms.Contains(namePerm))) ||
-                AdminManager.PlayerHasPermissions(player, perm) ||
-                AdminManager.PlayerHasPermissions(player, fullPerm) ||
-                (!string.IsNullOrEmpty(itemName) && AdminManager.PlayerHasPermissions(player, namePerm)))
+                if (dbPerms.Contains(p) ||
+                    dbPerms.Contains(cleanPerm) ||
+                    dbPerms.Contains(fullPerm) ||
+                    AdminManager.PlayerHasPermissions(player, p) ||
+                    AdminManager.PlayerHasPermissions(player, fullPerm))
+                {
+                    hasAccess = true;
+                    break;
+                }
+            }
+
+            if (hasAccess)
             {
                 result.Add(item);
             }
