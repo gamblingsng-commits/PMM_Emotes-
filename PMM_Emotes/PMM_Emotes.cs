@@ -1,3 +1,7 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using CounterStrikeSharp.API;
@@ -7,16 +11,39 @@ using CounterStrikeSharp.API.Core.Attributes.Registration;
 using CounterStrikeSharp.API.Core.Capabilities;
 using CounterStrikeSharp.API.Modules.Admin;
 using CounterStrikeSharp.API.Modules.Commands;
+using CounterStrikeSharp.API.Modules.Menu;
+using CounterStrikeSharp.API.Modules.Timers;
 using MenuManager;
 using MySqlConnector;
 
 namespace PMM_Emotes;
 
-[MinimumApiVersion(300)]
+public class EmoteItemConfig
+{
+    [JsonPropertyName("Name")]
+    public string Name { get; set; } = string.Empty;
+
+    [JsonPropertyName("IsEmote")]
+    public bool IsEmote { get; set; }
+
+    [JsonPropertyName("Permission")]
+    public string Permission { get; set; } = string.Empty;
+
+    [JsonPropertyName("Trigger")]
+    public List<string> Trigger { get; set; } = new();
+}
+
+public class FortniteRootConfig
+{
+    [JsonPropertyName("EmoteDances")]
+    public List<EmoteItemConfig> EmoteDances { get; set; } = new();
+}
+
+[MinimumApiVersion(80)]
 public class PmmEmotesPlugin : BasePlugin
 {
     public override string ModuleName => "PMM_Emotes";
-    public override string ModuleVersion => "33.0.0";
+    public override string ModuleVersion => "33.1.0";
     public override string ModuleAuthor => "NXProject";
 
     private const string ConnStr = "Server=mysql.4ebecce1efc.hosting.myjino.ru;Port=3306;Database=j35872801_cs2mg;Uid=j35872801_cs2mg;Pwd=201922lol;";
@@ -29,7 +56,7 @@ public class PmmEmotesPlugin : BasePlugin
     private static readonly Dictionary<string, string> RussianTitles = new(StringComparer.OrdinalIgnoreCase)
     {
         ["DanceMoves"] = "Базовый танец",
-        ["ElectroShuffle"] = "Электро Шаффл",
+        ["ElectroShuffle"] = "Электро шаффл",
         ["Emote_AerobicChamp"] = "Чемпион аэробики",
         ["Emote_BandOfTheFort"] = "Лучшие друзья",
         ["Emote_Bendy"] = "Гибкость",
@@ -66,7 +93,7 @@ public class PmmEmotesPlugin : BasePlugin
         ["Emote_Fonzie_Pistol"] = "Пистолетики",
         ["Emote_Fresh"] = "Фреш",
         ["Emote_golfclap"] = "Вежливые хлопки",
-        ["Emote_GrooveJam"] = "Грув Джем",
+        ["Emote_GrooveJam"] = "Грув джем",
         ["Emote_guitar"] = "Рок-гитара",
         ["Emote_HandSignals"] = "Жесты руками",
         ["Emote_Hillbilly_Shuffle"] = "Деревенский шаффл",
@@ -75,7 +102,7 @@ public class PmmEmotesPlugin : BasePlugin
         ["Emote_Hula"] = "Хула-хуп",
         ["Emote_IBreakYou"] = "Я тебя сломаю",
         ["Emote_IHeartYou"] = "Сердечко руками",
-        ["Emote_InfiniDab"] = "Бесконечный Дэб",
+        ["Emote_InfiniDab"] = "Бесконечный дэб",
         ["Emote_Intensity"] = "Техно-викинг",
         ["Emote_IrishJig"] = "Ирландская джига",
         ["Emote_KoreanEagle"] = "Корейский орёл",
@@ -90,9 +117,9 @@ public class PmmEmotesPlugin : BasePlugin
         ["Emote_PopLock"] = "Поп-лок",
         ["Emote_PopRock"] = "Поп-рок",
         ["Emote_RobotDance"] = "Танец робота",
-        ["Emote_RockPaperScissor_Rock"] = "КНБ: Камень",
-        ["Emote_RockPaperScissor_Paper"] = "КНБ: Бумага",
-        ["Emote_RockPaperScissor_Scissor"] = "КНБ: Ножницы",
+        ["Emote_RockPaperScissors_Rock"] = "КНБ: Камень",
+        ["Emote_RockPaperScissors_Paper"] = "КНБ: Бумага",
+        ["Emote_RockPaperScissors_Scissor"] = "КНБ: Ножницы",
         ["Emote_Salt"] = "Посолить",
         ["Emote_Salute"] = "Воинское приветствие",
         ["Emote_SmoothDrive"] = "Плавный драйв",
@@ -109,27 +136,51 @@ public class PmmEmotesPlugin : BasePlugin
         ["Emote_Youre_Awesome"] = "Ты супер!",
         ["Emote_Zippy_Dance"] = "Энергичный танец"
     };
+
+    public override void Load(bool hotReload)
+    {
+        LoadEmotesConfig();
+    }
+
     public override void OnAllPluginsLoaded(bool hotReload)
     {
         _menuApi = _menuCapability.Get();
-        LoadEmotesConfig();
     }
 
     private void LoadEmotesConfig()
     {
         try
         {
-            string path = Path.Combine(Server.GameDirectory, "csgo", "addons", "counterstrikesharp", "configs", "plugins", "FortniteEmotesNDances", "FortniteEmotesNDances.json");
-            if (!File.Exists(path)) return;
+            string cfgPath = Path.Combine(
+                Server.GameDirectory,
+                "csgo",
+                "addons",
+                "counterstrikesharp",
+                "configs",
+                "plugins",
+                "FortniteEmotesNDances",
+                "FortniteEmotesNDances.json"
+            );
 
-            var lines = File.ReadAllLines(path).Where(l => !l.TrimStart().StartsWith("//"));
-            string json = string.Join("\n", lines);
-
-            var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-            var cfg = JsonSerializer.Deserialize<FortniteRootConfig>(json, options);
-            if (cfg?.EmoteDances != null)
+            if (!File.Exists(cfgPath))
             {
-                _emotes = cfg.EmoteDances;
+                Console.WriteLine($"[PMM_Emotes] Config not found: {cfgPath}");
+                return;
+            }
+
+            var lines = File.ReadAllLines(cfgPath)
+                .Where(l => !l.TrimStart().StartsWith("//"));
+            string cleanJson = string.Join("\n", lines);
+
+            var options = new JsonSerializerOptions
+            {
+                PropertyNameCaseInsensitive = true
+            };
+
+            var root = JsonSerializer.Deserialize<FortniteRootConfig>(cleanJson, options);
+            if (root?.EmoteDances != null)
+            {
+                _emotes = root.EmoteDances;
             }
         }
         catch (Exception ex)
@@ -144,10 +195,19 @@ public class PmmEmotesPlugin : BasePlugin
     public void OnEmotesCommand(CCSPlayerController? player, CommandInfo info)
     {
         if (player == null || !player.IsValid) return;
+
         AddTimer(0.25f, () =>
         {
-            if (player.IsValid) OpenListMenu(player, "МЕНЮ АНИМАЦИЙ", _ => true);
-        });
+            if (player == null || !player.IsValid) return;
+            var available = GetAvailableEmotes(player, _ => true);
+            if (available.Count == 0)
+            {
+                player.PrintToChat(" \x04[NXProject]\x01 У вас пока нет купленных эмоций. Приобрести их можно на сайте \x06nxproject.ru/skins/");
+                return;
+            }
+
+            OpenListMenu(player, $"★ NXPROJECT • ЭМОЦИИ ({available.Count})", available);
+        }, TimerFlags.STOP_ON_MAPCHANGE);
     }
 
     [ConsoleCommand("css_dances", "Открыть меню танцев")]
@@ -156,39 +216,103 @@ public class PmmEmotesPlugin : BasePlugin
     public void OnDancesCommand(CCSPlayerController? player, CommandInfo info)
     {
         if (player == null || !player.IsValid) return;
+
         AddTimer(0.25f, () =>
         {
-            if (player.IsValid) OpenListMenu(player, "МЕНЮ ТАНЦЕВ", e => !e.IsEmote);
-        });
+            if (player == null || !player.IsValid) return;
+            var available = GetAvailableEmotes(player, e => !e.IsEmote);
+            if (available.Count == 0)
+            {
+                player.PrintToChat(" \x04[NXProject]\x01 У вас пока нет купленных танцев. Приобрести их можно на сайте \x06nxproject.ru/skins/");
+                return;
+            }
+
+            OpenListMenu(player, $"★ NXPROJECT • ТАНЦЫ ({available.Count})", available);
+        }, TimerFlags.STOP_ON_MAPCHANGE);
+    }
+
+    private List<EmoteItemConfig> GetAvailableEmotes(CCSPlayerController player, Func<EmoteItemConfig, bool> filter)
+    {
+        var dbPerms = FetchPlayerDbPerms(player.SteamID);
+        if (dbPerms.Count > 0)
+        {
+            AdminManager.AddPlayerPermissions(player, dbPerms.ToArray());
+        }
+
+        var result = new List<EmoteItemConfig>();
+        foreach (var item in _emotes)
+        {
+            if (!filter(item)) continue;
+
+            string perm = item.Permission?.Trim() ?? string.Empty;
+            if (string.IsNullOrEmpty(perm))
+            {
+                result.Add(item);
+                continue;
+            }
+
+            string normalizedPerm = perm.StartsWith("@emote/", StringComparison.OrdinalIgnoreCase)
+                ? perm
+                : $"@emote/{perm}";
+
+            if (dbPerms.Contains(perm) ||
+                dbPerms.Contains(normalizedPerm) ||
+                AdminManager.PlayerHasPermissions(player, perm) ||
+                AdminManager.PlayerHasPermissions(player, normalizedPerm))
+            {
+                result.Add(item);
+            }
+        }
+
+        return result;
     }
 
     private HashSet<string> FetchPlayerDbPerms(ulong steamId64)
     {
         var perms = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        long diff = (long)(steamId64 - 76561197960265728UL);
+        long authServer = diff & 1L;
+        long authId = diff >> 1;
+
+        string sid64Str = steamId64.ToString();
+        string steam1 = $"STEAM_1:{authServer}:{authId}";
+        string steam0 = $"STEAM_0:{authServer}:{authId}";
+        string steam3 = $"[U:1:{diff}]";
+        string accId = diff.ToString();
+
         try
         {
             using var conn = new MySqlConnection(ConnStr);
             conn.Open();
-            using var cmd = new MySqlCommand(@"
+
+            const string sql = @"
                 SELECT s.flags, s.expires
                 FROM as_admins_servers s
                 INNER JOIN as_admins a ON a.id = s.admin_id
-                WHERE a.steamid = @sid64 AND s.server_id = @srvid", conn);
-            cmd.Parameters.AddWithValue("@sid64", steamId64.ToString());
+                WHERE TRIM(a.steamid) IN (@sid64, @steam1, @steam0, @steam3, @accid)
+                  AND s.server_id = @srvid";
+
+            using var cmd = new MySqlCommand(sql, conn);
+            cmd.Parameters.AddWithValue("@sid64", sid64Str);
+            cmd.Parameters.AddWithValue("@steam1", steam1);
+            cmd.Parameters.AddWithValue("@steam0", steam0);
+            cmd.Parameters.AddWithValue("@steam3", steam3);
+            cmd.Parameters.AddWithValue("@accid", accId);
             cmd.Parameters.AddWithValue("@srvid", ServerId);
 
             long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             using var reader = cmd.ExecuteReader();
             while (reader.Read())
             {
-                long exp = reader.IsDBNull(1) ? 0 : reader.GetInt64(1);
-                if (exp == 0 || exp > now)
+                long expires = reader.IsDBNull(1) ? 0 : reader.GetInt64(1);
+                if (expires != 0 && expires <= now) continue;
+
+                string flags = reader.IsDBNull(0) ? string.Empty : reader.GetString(0);
+                var parts = flags.Split(new[] { ';', ',', ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                foreach (var p in parts)
                 {
-                    string flags = reader.IsDBNull(0) ? "" : reader.GetString(0);
-                    foreach (var part in flags.Split(new[] { ';', ',', ' ' }, StringSplitOptions.RemoveEmptyEntries))
-                    {
-                        perms.Add(part.Trim());
-                    }
+                    perms.Add(p.Trim());
                 }
             }
         }
@@ -196,29 +320,34 @@ public class PmmEmotesPlugin : BasePlugin
         {
             Console.WriteLine($"[PMM_Emotes] DB error: {ex.Message}");
         }
+
         return perms;
     }
 
-    private void OpenListMenu(CCSPlayerController player, string title, Func<EmoteItemConfig, bool> filter)
+    private void OpenListMenu(CCSPlayerController player, string title, List<EmoteItemConfig> items)
     {
-        if (_menuApi == null) _menuApi = _menuCapability.Get();
-        if (_menuApi == null) return;
-        if (_emotes.Count == 0) LoadEmotesConfig();
-
-        var list = GetAvailableEmotes(player).Where(filter).ToList();
-        if (list.Count == 0)
+        if (_menuApi == null)
         {
-            player.PrintToChat(" \x04[NXProject]\x01 У вас пока нет купленных эмоций. Приобрести их можно на сайте \x06nxproject.ru/skins/");
-            return;
+            _menuApi = _menuCapability.Get();
+            if (_menuApi == null) return;
         }
 
-        var menu = _menuApi.GetMenu(title);
-        foreach (var item in list)
+        IMenu menu = _menuApi.GetMenu(title);
+        menu.ExitButton = true;
+
+        foreach (var item in items)
         {
-            string ruName = RussianTitles.TryGetValue(item.Name, out var mapped) ? mapped : item.Name;
-            string tag = item.IsEmote ? "[Эмоция]" : "[Танец]";
-            menu.AddMenuOption($"{tag} {ruName}", (p, _) => PlayEmoteForPlayer(p, item));
+            string displayTitle = RussianTitles.TryGetValue(item.Name, out var ru) ? ru : item.Name;
+            string prefix = item.IsEmote ? "★" : "♫";
+            string optionText = $"{prefix} {displayTitle}";
+
+            var capturedItem = item;
+            menu.AddMenuOption(optionText, (ply, opt) =>
+            {
+                PlayEmoteForPlayer(ply, capturedItem);
+            });
         }
+
         menu.Open(player);
     }
 
@@ -226,52 +355,10 @@ public class PmmEmotesPlugin : BasePlugin
     {
         if (player == null || !player.IsValid) return;
 
-        string trigger = item.Trigger.FirstOrDefault() ?? item.Name.ToLowerInvariant();
-        string cmd = item.IsEmote ? $"css_emote_old {trigger}" : $"css_dance_old {trigger}";
-        player.ExecuteClientCommandFromServer(cmd);
-    }
+        string? trigger = item.Trigger?.FirstOrDefault(t => !string.IsNullOrWhiteSpace(t));
+        if (string.IsNullOrWhiteSpace(trigger)) return;
 
-    private List<EmoteItemConfig> GetAvailableEmotes(CCSPlayerController player)
-    {
-        var dbPerms = FetchPlayerDbPerms(player.SteamID);
-        foreach (var p in dbPerms)
-        {
-            if (p.StartsWith("@emote/", StringComparison.OrdinalIgnoreCase))
-            {
-                AdminManager.AddPlayerPermissions(player, p);
-            }
-        }
-
-        var result = new List<EmoteItemConfig>();
-        foreach (var item in _emotes)
-        {
-            var perms = item.Permission.Where(p => !string.IsNullOrWhiteSpace(p)).ToList();
-            if (perms.Count == 0 || perms.Any(perm => dbPerms.Contains(perm)))
-            {
-                result.Add(item);
-            }
-        }
-        return result;
-    }
-
-    private class FortniteRootConfig
-    {
-        [JsonPropertyName("EmoteDances")]
-        public List<EmoteItemConfig> EmoteDances { get; set; } = new();
-    }
-
-    private class EmoteItemConfig
-    {
-        [JsonPropertyName("Name")]
-        public string Name { get; set; } = "";
-
-        [JsonPropertyName("IsEmote")]
-        public bool IsEmote { get; set; }
-
-        [JsonPropertyName("Permission")]
-        public List<string> Permission { get; set; } = new();
-
-        [JsonPropertyName("Trigger")]
-        public List<string> Trigger { get; set; } = new();
+        string cmd = item.IsEmote ? "css_emote_old" : "css_dance_old";
+        player.ExecuteClientCommandFromServer($"{cmd} {trigger}");
     }
 }
